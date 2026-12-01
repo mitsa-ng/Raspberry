@@ -2,6 +2,7 @@
 
 #include <unistd.h>
 
+#import "RBAuthAttempt.h"
 #import "RBAuthUIKitOwnerConditions.h"
 #import "RBServerList.h"
 #import "RBSignInStrings.h"
@@ -21,6 +22,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
 @property(nonatomic, strong, nullable) UILabel *titleLabel;
 @property(nonatomic, strong, nullable) UILabel *statusLabel;
 @property(nonatomic, strong, nullable) UIButton *signInButton;
+@property(nonatomic, strong, nullable) UIButton *guestButton; // naot-client: Cherry guest sign-in
 @property(nonatomic, strong, nullable) UIButton *serverButton;
 @property(nonatomic, strong, nullable) UIButton *languageButton;
 - (void)ensureViewsCreated;
@@ -197,6 +199,18 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     language.accessibilityIdentifier = @"raspberry.auth.signin.language";
     [language addTarget:self action:@selector(handleLanguageButtonTap:) forControlEvents:UIControlEventTouchUpInside];
 
+    UIButton *guest = [UIButton buttonWithType:UIButtonTypeSystem];
+    guest.translatesAutoresizingMaskIntoConstraints = NO;
+    guest.backgroundColor = [UIColor colorWithWhite:0.32 alpha:1.0];
+    [guest setTitle:RBSignInText(@"guest") forState:UIControlStateNormal];
+    [guest setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
+    [guest setTitleColor:[UIColor colorWithWhite:1.0 alpha:0.45] forState:UIControlStateDisabled];
+    guest.titleLabel.font = [UIFont boldSystemFontOfSize:16.0];
+    guest.layer.cornerRadius = 10.0;
+    guest.clipsToBounds = YES;
+    guest.accessibilityIdentifier = @"raspberry.auth.signin.guest";
+    [guest addTarget:self action:@selector(handleGuestButtonTap:) forControlEvents:UIControlEventTouchUpInside];
+
     UIButton *server = [UIButton buttonWithType:UIButtonTypeSystem];
     server.translatesAutoresizingMaskIntoConstraints = NO;
     [server setTitleColor:[UIColor colorWithWhite:0.80 alpha:1.0] forState:UIControlStateNormal];
@@ -209,6 +223,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     [card addSubview:titleLabel];
     [card addSubview:statusLabel];
     [card addSubview:button];
+    [card addSubview:guest];
     [card addSubview:server];
     [card addSubview:language];
     [overlay addSubview:card];
@@ -246,7 +261,12 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                             constant:20.0],
         [button.heightAnchor constraintEqualToConstant:46.0],
 
-        [server.topAnchor constraintEqualToAnchor:button.bottomAnchor constant:12.0],
+        [guest.topAnchor constraintEqualToAnchor:button.bottomAnchor constant:10.0],
+        [guest.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20.0],
+        [card.trailingAnchor constraintEqualToAnchor:guest.trailingAnchor constant:20.0],
+        [guest.heightAnchor constraintEqualToConstant:46.0],
+
+        [server.topAnchor constraintEqualToAnchor:guest.bottomAnchor constant:12.0],
         [server.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20.0],
         [card.trailingAnchor constraintEqualToAnchor:server.trailingAnchor constant:20.0],
         [server.heightAnchor constraintGreaterThanOrEqualToConstant:30.0],
@@ -263,6 +283,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     _titleLabel = titleLabel;
     _statusLabel = statusLabel;
     _signInButton = button;
+    _guestButton = guest;
     _serverButton = server;
     _languageButton = language;
 }
@@ -275,6 +296,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     _titleLabel.text = RBSignInText(signedIn ? @"launch.title" : @"title");
     [_signInButton setTitle:RBSignInText(signedIn ? @"launch.continue" : @"discord") forState:UIControlStateNormal];
     RBAuthSignInGateState state = signedIn ? RBAuthSignInGateStateAuthorized : _sessionController.state;
+    [_guestButton setTitle:RBSignInText(@"guest") forState:UIControlStateNormal];
     switch (state) {
     case RBAuthSignInGateStateSignInRequired:
         _statusLabel.text =
@@ -329,6 +351,9 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     BOOL canStart = _sessionController.canStartSignIn || signedIn;
     _signInButton.enabled = canStart;
     _signInButton.alpha = canStart ? 1.0 : 0.6;
+    _guestButton.enabled = canStart && !signedIn;
+    _guestButton.alpha = canStart ? 1.0 : 0.6;
+    _guestButton.hidden = signedIn; // the launch card: already signed in
     _serverButton.enabled = canStart;
     NSString *host = [RBServerList currentHost] ?: @"?";
     [_serverButton setTitle:[RBSignInTextWith(@"server.row", host) stringByAppendingString:@"  \u25BE"]
@@ -340,6 +365,14 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
 
 - (void)handleSignInButtonTap:(id)sender {
     (void)sender;
+    RBAuthAttemptSetGuest(NO);
+    [self triggerSignIn];
+}
+
+// naot-client: a guest account on this server (Cherry deletes guests and their data every day).
+- (void)handleGuestButtonTap:(id)sender {
+    (void)sender;
+    RBAuthAttemptSetGuest(YES);
     [self triggerSignIn];
 }
 

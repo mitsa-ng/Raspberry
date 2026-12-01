@@ -9,6 +9,10 @@ NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSString *const RBAuthAttemptErrorDomain;
 
+/// naot-client: when YES, attempts created afterwards start at Cherry's guest sign-in (/auth/v1/guest/start) instead of
+/// Discord's (/auth/v1/discord/start). The query and everything after the start are the same.
+FOUNDATION_EXPORT void RBAuthAttemptSetGuest(BOOL guest);
+
 typedef NS_ENUM(NSInteger, RBAuthAttemptErrorCode) {
     RBAuthAttemptErrorInvalidEndpoint = 1,
     RBAuthAttemptErrorRandomSource,

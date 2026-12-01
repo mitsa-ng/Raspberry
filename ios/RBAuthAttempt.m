@@ -16,6 +16,13 @@ static const NSUInteger RBAuthCallbackURLLimit = 2048;
 static NSString *const RBAuthReturnURL = @"raspberry://auth";
 static NSString *const RBAuthEncodedReturnURL = @"raspberry%3A%2F%2Fauth";
 static NSString *const RBAuthStartPath = @"/auth/v1/discord/start";
+// Cherry's guest sign-in (naot-client): the same query, no Discord; the server mints a new guest identity.
+static NSString *const RBAuthGuestStartPath = @"/auth/v1/guest/start";
+static _Atomic(BOOL) RBAuthAttemptGuest = NO;
+
+void RBAuthAttemptSetGuest(BOOL guest) {
+    RBAuthAttemptGuest = guest;
+}
 
 @interface RBSystemAuthClock : NSObject <RBAuthAttemptClock>
 @end
@@ -335,7 +342,9 @@ static RBParsedAuthCallback *RBParseCallbackURL(NSURL *url) {
                              challenge:(NSString *)challenge
                              startTime:(NSTimeInterval)startTime {
     NSString *urlString = [NSString stringWithFormat:@"%@%@?challenge=%@&return=%@&state=%@",
-                                                     origin, RBAuthStartPath, challenge,
+                                                     origin,
+                                                     RBAuthAttemptGuest ? RBAuthGuestStartPath : RBAuthStartPath,
+                                                     challenge,
                                                      RBAuthEncodedReturnURL, state];
     NSURL *url = [NSURL URLWithString:urlString];
     if (url == nil) {

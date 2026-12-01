@@ -147,6 +147,10 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *RBSignInTable(void) {
             @"cancel" : @[ @"Cancel", @"取消", @"キャンセル", @"취소", @"ยกเลิก" ],
             @"launch.title" : @[ @"LINE PLAY", @"LINE PLAY", @"LINE PLAY", @"LINE PLAY", @"LINE PLAY" ],
             @"launch.continue" : @[ @"Continue", @"繼續", @"続ける", @"계속", @"ดำเนินการต่อ" ],
+            // naot-client: Cherry's guest sign-in.
+            @"guest" : @[
+                @"Play as Guest", @"以訪客身分遊玩", @"ゲストで遊ぶ", @"게스트로 플레이", @"เล่นในฐานะผู้เยี่ยมชม"
+            ],
             @"language.title" : @[ @"Language", @"語言", @"言語", @"언어", @"ภาษา" ],
         };
     });
