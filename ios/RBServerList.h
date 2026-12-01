@@ -21,6 +21,19 @@ NS_ASSUME_NONNULL_BEGIN
 /// Adds (or moves to the end) a server after checking it builds a valid endpoint. Returns NO for an invalid one.
 + (BOOL)saveServerWithHost:(NSString *)host ports:(NSString *)ports;
 
+/// Replaces the saved server oldHost/oldPorts with host/ports, in the same place. When the old one was the chosen server,
+/// the override is rewritten for the new one. Returns NO when the new one is invalid or the old one is not saved.
++ (BOOL)replaceServerWithHost:(NSString *)oldHost
+                        ports:(NSString *)oldPorts
+                     withHost:(NSString *)host
+                        ports:(NSString *)ports;
+
+/// Removes a saved server. When it was the chosen server the override goes too, so the next start uses the default.
++ (void)removeServerWithHost:(NSString *)host ports:(NSString *)ports;
+
+/// YES when the override names host/ports (the server the next start connects to).
++ (BOOL)isChosenServerWithHost:(NSString *)host ports:(NSString *)ports;
+
 /// Writes the override for host/ports (the next start connects there). Returns NO when invalid or unwritable.
 + (BOOL)chooseServerWithHost:(NSString *)host ports:(NSString *)ports;
 
@@ -37,6 +50,11 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable NSURL *)overrideFileURL;
 
 @end
+
+#if RB_SERVER_LIST_TESTING
+/// Host tests: keep the list and the override in the given places instead of the app's.
+FOUNDATION_EXPORT void RBServerListSetTestingStorage(NSUserDefaults *defaults, NSURL *overrideURL);
+#endif
 
 NS_ASSUME_NONNULL_END
 

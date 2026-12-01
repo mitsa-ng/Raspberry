@@ -176,6 +176,18 @@ clang -DRB_NOTICE_ROUTE_TESTING=1 -fblocks -fobjc-arc -Wall -Wextra -Werror \
     -o "$tmp/notice_route_client_test" ||
     fail 'compile Foundation notice-route client tests'
 
+clang -DRB_SERVER_LIST_TESTING=1 -fblocks -fobjc-arc -Wall -Wextra -Werror \
+    -I"$root/ios" -I"$root/native" \
+    "$root/ios/RBEndpoint.m" "$root/ios/RBServerList.m" \
+    "$root/ios/server_list_test.m" "$tmp/endpoint.o" \
+    -framework Foundation \
+    -o "$tmp/server_list_test" ||
+    fail 'compile Foundation server-list tests'
+
+"$tmp/server_list_test" ||
+    fail 'server-list tests failed'
+
+
 "$tmp/notice_route_client_test" ||
     fail 'notice-route client tests failed'
 

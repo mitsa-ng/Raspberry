@@ -339,6 +339,90 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     [presenter presentViewController:alert animated:YES completion:nil];
 }
 
+// The host and ports fields of the add and edit alerts.
+- (void)addServerFieldsToAlert:(UIAlertController *)alert host:(NSString *)host ports:(NSString *)ports {
+    NSArray<NSString *> *placeholders = @[ @"play.example.com", @"Ports (optional)" ];
+    NSArray<NSString *> *texts = @[ host, ports ];
+    for (NSUInteger i = 0; i < placeholders.count; i++) {
+        [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+            field.placeholder = placeholders[i];
+            field.text = texts[i];
+            field.keyboardType = UIKeyboardTypeASCIICapable; // a host is ASCII: never a Zhuyin or Kana layout
+            field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+            field.autocorrectionType = UITextAutocorrectionTypeNo;
+        }];
+    }
+}
+
+- (void)showEditServerWithHost:(NSString *)oldHost ports:(NSString *)oldPorts {
+    UIViewController *presenter = [self presenter];
+    if (presenter == nil) {
+        return;
+    }
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:@"Edit server"
+                         message:@"Host name or IPv4 address. Ports only when the server moved them, e.g. 443=8443,80=8080."
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [self addServerFieldsToAlert:alert host:oldHost ports:oldPorts];
+    __weak typeof(self) weakSelf = self;
+    __weak UIAlertController *weakAlert = alert;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Remove"
+                                              style:UIAlertActionStyleDestructive
+                                            handler:^(UIAlertAction *action) {
+                                                (void)action;
+                                                BOOL wasChosen = [RBServerList isChosenServerWithHost:oldHost ports:oldPorts];
+                                                [RBServerList removeServerWithHost:oldHost ports:oldPorts];
+                                                if (wasChosen) {
+                                                    [weakSelf askRestartForHost:[RBServerList defaultHost] ?: @"the default server"];
+                                                }
+                                            }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Save"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+                                                (void)action;
+                                                NSString *host = weakAlert.textFields[0].text ?: @"";
+                                                NSString *ports = weakAlert.textFields[1].text ?: @"";
+                                                BOOL wasChosen = [RBServerList isChosenServerWithHost:oldHost ports:oldPorts];
+                                                if (![RBServerList replaceServerWithHost:oldHost
+                                                                                   ports:oldPorts
+                                                                                withHost:host
+                                                                                   ports:ports]) {
+                                                    [weakSelf showInvalidServer];
+                                                    return;
+                                                }
+                                                if (wasChosen) {
+                                                    [weakSelf askRestartForHost:[RBServerList currentHost] ?: host];
+                                                }
+                                            }]];
+    [presenter presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)showEditServerList {
+    UIViewController *presenter = [self presenter];
+    if (presenter == nil) {
+        return;
+    }
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Edit or remove a server"
+                                                                   message:nil
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    for (NSDictionary<NSString *, NSString *> *server in [RBServerList savedServers]) {
+        NSString *host = server[@"host"], *ports = server[@"ports"];
+        NSString *title = ports.length > 0 ? [NSString stringWithFormat:@"%@ (%@)", host, ports] : host;
+        [sheet addAction:[UIAlertAction actionWithTitle:title
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *action) {
+                                                    (void)action;
+                                                    [weakSelf showEditServerWithHost:host ports:ports];
+                                                }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = _serverButton;
+    sheet.popoverPresentationController.sourceRect = _serverButton.bounds;
+    [presenter presentViewController:sheet animated:YES completion:nil];
+}
+
 - (void)showAddServer {
     UIViewController *presenter = [self presenter];
     if (presenter == nil) {
@@ -348,18 +432,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
         alertControllerWithTitle:@"Add server"
                          message:@"Host name or IPv4 address. Ports only when the server moved them, e.g. 443=8443,80=8080."
                   preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = @"play.example.com";
-        field.keyboardType = UIKeyboardTypeASCIICapable; // a host is ASCII: never a Zhuyin or Kana layout
-        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
-        field.autocorrectionType = UITextAutocorrectionTypeNo;
-    }];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
-        field.placeholder = @"Ports (optional)";
-        field.keyboardType = UIKeyboardTypeASCIICapable;
-        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
-        field.autocorrectionType = UITextAutocorrectionTypeNo;
-    }];
+    [self addServerFieldsToAlert:alert host:@"" ports:@""];
     __weak typeof(self) weakSelf = self;
     __weak UIAlertController *weakAlert = alert;
     [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
@@ -434,6 +507,14 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                 (void)action;
                                                 [weakSelf showAddServer];
                                             }]];
+    if ([RBServerList savedServers].count > 0) {
+        [sheet addAction:[UIAlertAction actionWithTitle:@"Edit or remove…"
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *action) {
+                                                    (void)action;
+                                                    [weakSelf showEditServerList];
+                                                }]];
+    }
     [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     UIView *source = [sender isKindOfClass:UIView.class] ? sender : _serverButton;
     sheet.popoverPresentationController.sourceView = source;

@@ -5,10 +5,29 @@
 static NSString *const RBServerListDefaultsKey = @"org.raspberry.servers";
 static NSString *const RBServerListOverrideName = @"endpoint-override.json";
 
+#if RB_SERVER_LIST_TESTING
+static NSUserDefaults *RBServerListTestingDefaults;
+static NSURL *RBServerListTestingOverrideURL;
+
+void RBServerListSetTestingStorage(NSUserDefaults *defaults, NSURL *overrideURL) {
+    RBServerListTestingDefaults = defaults;
+    RBServerListTestingOverrideURL = overrideURL;
+}
+#endif
+
+static NSUserDefaults *RBServerListDefaults(void) {
+#if RB_SERVER_LIST_TESTING
+    if (RBServerListTestingDefaults != nil) {
+        return RBServerListTestingDefaults;
+    }
+#endif
+    return NSUserDefaults.standardUserDefaults;
+}
+
 @implementation RBServerList
 
 + (NSArray<NSDictionary<NSString *, NSString *> *> *)savedServers {
-    NSArray *raw = [NSUserDefaults.standardUserDefaults arrayForKey:RBServerListDefaultsKey];
+    NSArray *raw = [RBServerListDefaults() arrayForKey:RBServerListDefaultsKey];
     NSMutableArray *out = [NSMutableArray array];
     for (id item in raw) {
         if (![item isKindOfClass:NSDictionary.class]) {
@@ -66,11 +85,63 @@ static NSString *const RBServerListOverrideName = @"endpoint-override.json";
               return !([s[@"host"] isEqualToString:h] && [s[@"ports"] isEqualToString:p]);
           }]];
     [list addObject:@{@"host" : h, @"ports" : p}];
-    [NSUserDefaults.standardUserDefaults setObject:list forKey:RBServerListDefaultsKey];
+    [RBServerListDefaults() setObject:list forKey:RBServerListDefaultsKey];
     return YES;
 }
 
++ (BOOL)replaceServerWithHost:(NSString *)oldHost
+                        ports:(NSString *)oldPorts
+                     withHost:(NSString *)host
+                        ports:(NSString *)ports {
+    if ([self descriptorForHost:host ports:ports] == nil) {
+        return NO;
+    }
+    NSDictionary *old = @{@"host" : oldHost, @"ports" : oldPorts};
+    NSDictionary *entry = @{
+        @"host" : [host stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet],
+        @"ports" : [ports stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
+    };
+    NSMutableArray *list = [[self savedServers] mutableCopy];
+    NSUInteger index = [list indexOfObject:old];
+    if (index == NSNotFound) {
+        return NO;
+    }
+    BOOL wasChosen = [self isChosenServerWithHost:oldHost ports:oldPorts];
+    list[index] = entry;
+    for (NSUInteger i = list.count; i-- > 0;) {
+        if (i != index && [list[i] isEqual:entry]) {
+            [list removeObjectAtIndex:i];
+        }
+    }
+    [RBServerListDefaults() setObject:list forKey:RBServerListDefaultsKey];
+    return wasChosen ? [self chooseServerWithHost:entry[@"host"] ports:entry[@"ports"]] : YES;
+}
+
++ (void)removeServerWithHost:(NSString *)host ports:(NSString *)ports {
+    if ([self isChosenServerWithHost:host ports:ports]) {
+        [self chooseDefaultServer];
+    }
+    NSMutableArray *list = [[self savedServers] mutableCopy];
+    [list removeObject:@{@"host" : host, @"ports" : ports}];
+    [RBServerListDefaults() setObject:list forKey:RBServerListDefaultsKey];
+}
+
++ (BOOL)isChosenServerWithHost:(NSString *)host ports:(NSString *)ports {
+    NSData *wanted = [self descriptorForHost:host ports:ports];
+    NSURL *url = [self overrideFileURL];
+    if (wanted == nil || url == nil) {
+        return NO;
+    }
+    // chooseServerWithHost:ports: writes exactly this descriptor (sorted keys), so the bytes match.
+    return [[NSData dataWithContentsOfURL:url] isEqualToData:wanted];
+}
+
 + (nullable NSURL *)overrideFileURL {
+#if RB_SERVER_LIST_TESTING
+    if (RBServerListTestingOverrideURL != nil) {
+        return RBServerListTestingOverrideURL;
+    }
+#endif
     NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
                                                           inDomains:NSUserDomainMask]
                          .firstObject;
