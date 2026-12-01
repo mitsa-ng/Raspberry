@@ -16,7 +16,7 @@ public final class Json {
         this.n = s.length();
     }
 
-    static Object parse(String text) {
+    public static Object parse(String text) {
         if (text == null) {
             throw err();
         }

@@ -7,6 +7,11 @@ public final class AuthUrl {
     public static final String RETURN = "raspberry://auth";
 
     public static String start(Descriptor d, String challenge, String ret, String state) {
+        return start(d, challenge, ret, state, false);
+    }
+
+    /** guest: Cherry's guest start (naot-server), the same query and return as Discord. */
+    public static String start(Descriptor d, String challenge, String ret, String state, boolean guest) {
         if (d == null || !challenge(challenge) || ret == null || !state(state)) {
             return null;
         }
@@ -19,7 +24,8 @@ public final class AuthUrl {
         if (c == null || r == null || st == null) {
             return null;
         }
-        return "https://" + d.httpsAuthority() + "/auth/v1/discord/start?challenge="
+        return "https://" + d.httpsAuthority() + (guest ? "/auth/v1/guest/start" : "/auth/v1/discord/start")
+                + "?challenge="
                 + c + "&return=" + r + "&state=" + st;
     }
 

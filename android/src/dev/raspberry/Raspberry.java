@@ -4,6 +4,15 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Application;
 import android.app.Dialog;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.view.Gravity;
+import android.view.Window;
+import android.view.WindowManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -105,6 +114,7 @@ public final class Raspberry {
     private static Activity dialogActivity;
     private static TextView statusView;
     private static Button discordBtn;
+    private static Button guestBtn;
     private static Button retryBtn;
     private static TextView titleView;
     private static Button exitBtn;
@@ -116,6 +126,9 @@ public final class Raspberry {
     // when the endpoint is first read; builtIn is the APK's (or the operator override's) descriptor.
     private static volatile ServerList servers;
     private static volatile String builtIn;
+    // naot-client: hosts with Cherry guest sign-in (assets/raspberry/guest-hosts.json, a JSON array of hosts).
+    private static volatile java.util.Set<String> guestHosts = java.util.Collections.emptySet();
+    private static boolean lastGuest;
     private static SignInText texts;
     // Once per process the dialog also opens for a signed-in player (Continue), so the server and language rows are
     // reachable without signing out. launchCard: the dialog on screen is that card.
@@ -604,6 +617,7 @@ public final class Raspberry {
         builtIn = new String(stock, StandardCharsets.UTF_8);
         ServerList list = new ServerList(raspberryDir(context));
         list.seed(readDefaultServers(context));
+        guestHosts = readGuestHosts(context);
         servers = list;
         String chosen = list.start();
         return chosen != null ? chosen.getBytes(StandardCharsets.UTF_8) : stock;
@@ -611,6 +625,38 @@ public final class Raspberry {
 
     private static File raspberryDir(Context context) {
         return new File(context.getFilesDir(), "raspberry");
+    }
+
+    private static java.util.Set<String> readGuestHosts(Context context) {
+        java.util.Set<String> out = new java.util.HashSet<String>();
+        InputStream in = null;
+        try {
+            in = context.getAssets().open("raspberry/guest-hosts.json");
+            Object top = dev.raspberry.core.Json.parse(new String(readCap(in, 16 * 1024, false), StandardCharsets.UTF_8));
+            if (top instanceof List) {
+                for (Object h : (List<?>) top) {
+                    if (h instanceof String) {
+                        out.add(((String) h).trim().toLowerCase(Locale.ROOT));
+                    }
+                }
+            }
+        } catch (Exception e) {
+            // no file: no guest sign-in
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (IOException ignored) {
+                    // nothing to do
+                }
+            }
+        }
+        return out;
+    }
+
+    private static boolean guestAllowed() {
+        Descriptor d = endpoint;
+        return d != null && guestHosts.contains(d.host().toLowerCase(Locale.ROOT));
     }
 
     // Optional assets/raspberry/servers.json: servers listed beside the built-in one on first start.
@@ -698,18 +744,27 @@ public final class Raspberry {
         launchCard = card;
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (16 * activity.getResources().getDisplayMetrics().density);
-        root.setPadding(pad, pad, pad, pad);
+        int pad = dp(activity, 24);
+        root.setPadding(pad, pad, pad, dp(activity, 16));
+        root.setBackground(rounded(CARD, dp(activity, 28), 0, 0));
         TextView title = new TextView(activity);
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(22);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         root.addView(title);
         titleView = title;
         if (pin != null) {
             TextView warn = new TextView(activity);
             warn.setText("LAB PIN: this build checks a developer certificate pin. Not a normal build.");
+            warn.setTextColor(0xFFF0B232);
             root.addView(warn);
         }
         statusView = new TextView(activity);
         statusView.setText(statusText());
+        statusView.setTextColor(MUTED);
+        statusView.setTextSize(14);
+        statusView.setLineSpacing(0, 1.2f);
+        statusView.setPadding(0, dp(activity, 8), 0, dp(activity, 12));
         root.addView(statusView);
         discordBtn = button(activity, new View.OnClickListener() {
             public void onClick(View v) {
@@ -718,7 +773,12 @@ public final class Raspberry {
                     dismiss();
                     return;
                 }
-                start(activity);
+                start(activity, false);
+            }
+        });
+        guestBtn = button(activity, new View.OnClickListener() {
+            public void onClick(View v) {
+                start(activity, true);
             }
         });
         retryBtn = button(activity, new View.OnClickListener() {
@@ -744,15 +804,32 @@ public final class Raspberry {
                 showLanguages(activity);
             }
         });
+        style(discordBtn, BLURPLE, Color.WHITE, 0, 16);
+        style(guestBtn, GREEN, Color.WHITE, 0, 16);
+        style(retryBtn, TONAL, Color.WHITE, 0, 15);
+        style(serverBtn, TONAL, Color.WHITE, 0, 14);
+        style(languageBtn, TONAL, Color.WHITE, 0, 14);
+        style(exit, Color.TRANSPARENT, MUTED, OUTLINE, 15);
         root.addView(discordBtn);
+        root.addView(guestBtn);
         root.addView(retryBtn);
-        root.addView(exit);
+        View gap = new View(activity);
+        root.addView(gap, new LinearLayout.LayoutParams(1, dp(activity, 8)));
         root.addView(serverBtn);
         root.addView(languageBtn);
+        root.addView(exit);
         Dialog d = new Dialog(activity);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         d.setCancelable(false);
         d.setCanceledOnTouchOutside(false);
         d.setContentView(root);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            int screen = activity.getResources().getDisplayMetrics().widthPixels;
+            w.setLayout(Math.min((int) (screen * 0.88f), dp(activity, 400)), WindowManager.LayoutParams.WRAP_CONTENT);
+            w.setDimAmount(0.6f);
+        }
         dialog = d;
         dialogActivity = activity;
         bindButtons();
@@ -761,6 +838,51 @@ public final class Raspberry {
         } catch (RuntimeException e) {
             dismiss();
         }
+    }
+
+    // Sign-in card colours (dark, Discord-like).
+    private static final int CARD = 0xFF1E1F22;
+    private static final int TONAL = 0xFF2B2D31;
+    private static final int OUTLINE = 0xFF4E5058;
+    private static final int MUTED = 0xFFB5BAC1;
+    private static final int BLURPLE = 0xFF5865F2;
+    private static final int GREEN = 0xFF248046;
+
+    private static int dp(Context c, float v) {
+        return (int) (v * c.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private static GradientDrawable rounded(int fill, float radius, int strokeWidth, int stroke) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(radius);
+        if (strokeWidth > 0) {
+            g.setStroke(strokeWidth, stroke);
+        }
+        return g;
+    }
+
+    private static void style(Button b, int fill, int text, int stroke, int sp) {
+        Context c = b.getContext();
+        GradientDrawable shape = rounded(fill, dp(c, 14), stroke != 0 ? dp(c, 1) : 0, stroke);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), shape, rounded(Color.WHITE, dp(c, 14), 0, 0)));
+        b.setTextColor(text);
+        b.setTextSize(sp);
+        b.setAllCaps(false);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setStateListAnimator(null);
+        b.setGravity(Gravity.CENTER);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setPadding(dp(c, 16), 0, dp(c, 16), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(c, 50));
+        lp.topMargin = dp(c, 8);
+        b.setLayoutParams(lp);
+    }
+
+    private static void enable(Button b, boolean on) {
+        b.setEnabled(on);
+        b.setAlpha(on ? 1f : 0.45f);
     }
 
     private static Button button(Activity activity, View.OnClickListener click) {
@@ -772,23 +894,26 @@ public final class Raspberry {
     private static void bindButtons() {
         boolean live = liveGen != 0 && attempt.live(liveGen, System.nanoTime());
         if (titleView != null) {
-            titleView.setText(t(launchCard ? "launch.title" : "android.title"));
+            titleView.setText(t(launchCard ? "launch.title" : guestAllowed() ? "android.signin" : "android.title"));
         }
         if (discordBtn != null) {
             discordBtn.setText(t(launchCard ? "launch.continue" : "android.discord"));
-            retryBtn.setVisibility(launchCard ? View.GONE : View.VISIBLE);
+            guestBtn.setText(t("android.guest"));
+            guestBtn.setVisibility(!launchCard && guestAllowed() ? View.VISIBLE : View.GONE);
+            retryBtn.setVisibility(!launchCard && (live || failed) ? View.VISIBLE : View.GONE);
             retryBtn.setText(t("android.retry"));
             exitBtn.setText(t("android.exit"));
             serverBtn.setText(t("server.row", currentHost()) + "  \u25BE");
-            serverBtn.setEnabled(!live);
+            enable(serverBtn, !live);
             languageBtn.setText("\uD83C\uDF10 " + SignInText.nameOf(texts().language()) + "  \u25BE");
-            languageBtn.setEnabled(!live);
+            enable(languageBtn, !live);
         }
         if (discordBtn != null) {
-            discordBtn.setEnabled(launchCard || (!live && config != 2));
+            enable(discordBtn, launchCard || (!live && config != 2));
+            enable(guestBtn, !live && config != 2);
         }
         if (retryBtn != null) {
-            retryBtn.setEnabled(live || failed);
+            enable(retryBtn, live || failed);
         }
         if (statusView != null) {
             statusView.setText(statusText());
@@ -870,7 +995,7 @@ public final class Raspberry {
         for (int i = 0; i < items.length; i++) {
             items[i] = (SignInText.CODES[i].equals(current) ? "✓ " : "") + SignInText.NAMES[i];
         }
-        new AlertDialog.Builder(activity)
+        new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(t("language.title"))
                 .setItems(items, new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int which) {
@@ -908,7 +1033,7 @@ public final class Raspberry {
         if (!editable.isEmpty()) {
             items.add(t("server.edit.menu"));
         }
-        new AlertDialog.Builder(activity)
+        new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(t("server.title"))
                 .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int which) {
@@ -947,7 +1072,7 @@ public final class Raspberry {
         for (int i = 0; i < items.length; i++) {
             items[i] = label(editable.get(i));
         }
-        new AlertDialog.Builder(activity)
+        new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(t("server.edit.list"))
                 .setItems(items, new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int which) {
@@ -983,7 +1108,7 @@ public final class Raspberry {
         final EditText ports = field(activity, t("server.ports"), old != null ? old[1] : "");
         form.addView(host);
         form.addView(ports);
-        AlertDialog.Builder b = new AlertDialog.Builder(activity)
+        AlertDialog.Builder b = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(t(old == null ? "server.add.title" : "server.edit.title"))
                 .setMessage(t("server.help"))
                 .setView(form)
@@ -1029,7 +1154,7 @@ public final class Raspberry {
         if (!usable(activity)) {
             return;
         }
-        new AlertDialog.Builder(activity)
+        new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(t("server.invalid.title"))
                 .setMessage(t("server.invalid.message"))
                 .setPositiveButton(t("ok"), null)
@@ -1041,7 +1166,7 @@ public final class Raspberry {
         if (!usable(activity)) {
             return;
         }
-        new AlertDialog.Builder(activity)
+        new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(t("server.changed.title"))
                 .setMessage(t("server.changed.message", host))
                 .setCancelable(false)
@@ -1058,7 +1183,7 @@ public final class Raspberry {
                 .show();
     }
 
-    private static void start(Activity activity) {
+    private static void start(Activity activity, boolean guest) {
         if (liveGen != 0 && attempt.live(liveGen, System.nanoTime())) {
             return;
         }
@@ -1079,7 +1204,11 @@ public final class Raspberry {
         try {
             Pkce p = Pkce.generate();
             String state = Pkce.newState();
-            String url = AuthUrl.start(endpoint, p.challenge, AuthUrl.RETURN, state);
+            if (guest && !guestAllowed()) {
+                return;
+            }
+            lastGuest = guest;
+            String url = AuthUrl.start(endpoint, p.challenge, AuthUrl.RETURN, state, guest);
             if (url == null) {
                 failed = true;
                 setStatus(t("android.failed"));
@@ -1095,10 +1224,14 @@ public final class Raspberry {
             liveGen = gen;
             attemptResetEpoch = resetEpoch;
             attemptActivity = activity;
-            openBrowser(activity, Uri.parse(url));
+            if (guest) {
+                startGuest(gen, url); // no browser: the guest start only redirects back
+            } else {
+                openBrowser(activity, Uri.parse(url));
+            }
             armed = true;
             failed = false;
-            setStatus(t("android.browser"));
+            setStatus(t(guest ? "android.finishing" : "android.browser"));
             bindButtons();
         } catch (Exception e) {
             logFailure("browser-start", e);
@@ -1128,7 +1261,7 @@ public final class Raspberry {
             return;
         }
         if (failed) {
-            start(activity);
+            start(activity, lastGuest);
         }
     }
 
@@ -1402,6 +1535,73 @@ public final class Raspberry {
         }
     }
 
+    // Guest sign-in in the app: start -> 302 callback -> 302 raspberry://auth?ticket=..., then the normal return path.
+    private static void startGuest(final int gen, final String url) {
+        new Thread(new Runnable() {
+            public void run() {
+                String back = null;
+                try {
+                    String next = guestHop(url);
+                    if (!next.startsWith(AuthUrl.RETURN)) {
+                        next = guestHop(next);
+                    }
+                    if (next.startsWith(AuthUrl.RETURN)) {
+                        back = next;
+                    }
+                } catch (Exception e) {
+                    logFailure("guest-start", e);
+                }
+                final String result = back;
+                MAIN.post(new Runnable() {
+                    public void run() {
+                        if (result == null) {
+                            markFailed(gen);
+                        } else {
+                            onAuthReturn(Uri.parse(result));
+                        }
+                    }
+                });
+            }
+        }, "raspberry-guest").start();
+    }
+
+    /** One GET that must answer 302; returns the redirect (https on the endpoint, or the raspberry:// return). */
+    private static String guestHop(String url) throws Exception {
+        HttpURLConnection raw = null;
+        try {
+            raw = (HttpURLConnection) new URL(url).openConnection();
+            if (!(raw instanceof HttpsURLConnection)) {
+                throw new IOException();
+            }
+            HttpsURLConnection conn = (HttpsURLConnection) raw;
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(15000);
+            conn.setUseCaches(false);
+            if (pin != null) {
+                conn.setSSLSocketFactory(pinFactory(pin, endpoint.host()));
+            }
+            int status = conn.getResponseCode();
+            String loc = conn.getHeaderField("Location");
+            discard(status >= 400 ? conn.getErrorStream() : conn.getInputStream());
+            if (status != 302 || loc == null) {
+                throw new IOException("guest status " + status);
+            }
+            if (loc.startsWith(AuthUrl.RETURN)) {
+                return loc;
+            }
+            String next = new java.net.URI(url).resolve(loc).toString();
+            if (!next.startsWith("https://" + endpoint.httpsAuthority() + "/")) {
+                throw new IOException("guest redirect");
+            }
+            return next;
+        } finally {
+            if (raw != null) {
+                raw.disconnect();
+            }
+        }
+    }
+
     private static String postExchange(Attempt.Exchange exchange) throws Exception {
         byte[] body = exchange.body();
         if (body == null || body.length > 4096) {
@@ -1601,6 +1801,7 @@ public final class Raspberry {
         dialogActivity = null;
         statusView = null;
         discordBtn = null;
+        guestBtn = null;
         retryBtn = null;
         launchCard = false;
         titleView = null;

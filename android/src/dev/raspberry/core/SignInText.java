@@ -29,6 +29,8 @@ public final class SignInText {
         put("android.title", "Discord sign-in", "Discord 登入", "Discordサインイン", "Discord 로그인",
                 "ลงชื่อเข้าใช้ด้วย Discord");
         put("android.discord", "Discord", "Discord", "Discord", "Discord", "Discord");
+        put("android.guest", "Play as Guest", "以訪客身分遊玩", "ゲストで遊ぶ", "게스트로 플레이", "เล่นในฐานะผู้เยี่ยมชม");
+        put("android.signin", "Sign in", "登入", "サインイン", "로그인", "ลงชื่อเข้าใช้");
         put("android.retry", "Retry", "重試", "再試行", "다시 시도", "ลองอีกครั้ง");
         put("android.exit", "Exit", "離開", "終了", "종료", "ออก");
         put("android.unavailable", "Sign-in is unavailable.", "目前無法登入。", "サインインできません。",
