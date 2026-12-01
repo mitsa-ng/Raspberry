@@ -1,5 +1,7 @@
 #import "RBAuthUIKitSignInOverlay.h"
 
+#include <unistd.h>
+
 #import "RBAuthUIKitOwnerConditions.h"
 #import "RBServerList.h"
 #import "RBSignInStrings.h"
@@ -364,7 +366,11 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
                                                 (void)action;
-                                                exit(0); // the socket routing is set up once, at start
+                                                // The socket routing is set up once, at start. _exit, not exit: exit
+                                                // runs the game's static destructors while its thread pool still runs,
+                                                // which crashed (SIGSEGV in ThreadPool::ThreadProc). Our files are
+                                                // already written.
+                                                _exit(0);
                                             }]];
     [self presentDialog:alert];
 }
