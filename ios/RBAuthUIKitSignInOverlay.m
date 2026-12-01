@@ -336,10 +336,19 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
 // The topmost view controller of the synced foreground owner, to present the server list from.
 - (nullable UIViewController *)presenter {
     UIViewController *top = _foregroundOwner;
-    while (top.presentedViewController != nil) {
+    while (top.presentedViewController != nil && !top.presentedViewController.isBeingDismissed) {
         top = top.presentedViewController;
     }
     return top;
+}
+
+// Presents controller on the next turn of the main loop: an alert action's handler runs while that alert is still
+// going away, and a controller presented on it then is dropped.
+- (void)presentDialog:(UIViewController *)controller {
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[weakSelf presenter] presentViewController:controller animated:YES completion:nil];
+    });
 }
 
 - (void)askRestartForHost:(NSString *)host {
@@ -357,7 +366,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                 (void)action;
                                                 exit(0); // the socket routing is set up once, at start
                                             }]];
-    [presenter presentViewController:alert animated:YES completion:nil];
+    [self presentDialog:alert];
 }
 
 // The host and ports fields of the add and edit alerts.
@@ -417,7 +426,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                     [weakSelf askRestartForHost:host];
                                                 }
                                             }]];
-    [presenter presentViewController:alert animated:YES completion:nil];
+    [self presentDialog:alert];
 }
 
 - (void)showEditServerList {
@@ -442,7 +451,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     [sheet addAction:[UIAlertAction actionWithTitle:RBSignInText(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     sheet.popoverPresentationController.sourceView = _serverButton;
     sheet.popoverPresentationController.sourceRect = _serverButton.bounds;
-    [presenter presentViewController:sheet animated:YES completion:nil];
+    [self presentDialog:sheet];
 }
 
 - (void)showAddServer {
@@ -471,7 +480,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                 }
                                                 [weakSelf askRestartForHost:host];
                                             }]];
-    [presenter presentViewController:alert animated:YES completion:nil];
+    [self presentDialog:alert];
 }
 
 - (void)showInvalidServer {
@@ -483,7 +492,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                                    message:RBSignInText(@"server.invalid.message")
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:RBSignInText(@"ok") style:UIAlertActionStyleDefault handler:nil]];
-    [presenter presentViewController:alert animated:YES completion:nil];
+    [self presentDialog:alert];
 }
 
 - (void)handleLanguageButtonTap:(id)sender {
@@ -511,7 +520,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     UIView *source = [sender isKindOfClass:UIView.class] ? sender : _languageButton;
     sheet.popoverPresentationController.sourceView = source;
     sheet.popoverPresentationController.sourceRect = source.bounds;
-    [presenter presentViewController:sheet animated:YES completion:nil];
+    [self presentDialog:sheet];
 }
 
 - (void)handleServerButtonTap:(id)sender {
@@ -581,7 +590,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     UIView *source = [sender isKindOfClass:UIView.class] ? sender : _serverButton;
     sheet.popoverPresentationController.sourceView = source;
     sheet.popoverPresentationController.sourceRect = source.bounds;
-    [presenter presentViewController:sheet animated:YES completion:nil];
+    [self presentDialog:sheet];
 }
 
 @end
