@@ -603,6 +603,7 @@ public final class Raspberry {
         byte[] stock = readBuiltInEndpoint(context);
         builtIn = new String(stock, StandardCharsets.UTF_8);
         ServerList list = new ServerList(raspberryDir(context));
+        list.seed(readDefaultServers(context));
         servers = list;
         String chosen = list.start();
         return chosen != null ? chosen.getBytes(StandardCharsets.UTF_8) : stock;
@@ -610,6 +611,25 @@ public final class Raspberry {
 
     private static File raspberryDir(Context context) {
         return new File(context.getFilesDir(), "raspberry");
+    }
+
+    // Optional assets/raspberry/servers.json: servers listed beside the built-in one on first start.
+    private static String readDefaultServers(Context context) {
+        InputStream in = null;
+        try {
+            in = context.getAssets().open("raspberry/servers.json");
+            return new String(readCap(in, 64 * 1024, false), StandardCharsets.UTF_8);
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (in != null) {
+                try {
+                    in.close();
+                } catch (IOException ignored) {
+                    // nothing to do
+                }
+            }
+        }
     }
 
     private static byte[] readBuiltInEndpoint(Context context) throws Exception {

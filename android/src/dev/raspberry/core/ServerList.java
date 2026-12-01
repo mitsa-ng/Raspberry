@@ -111,6 +111,41 @@ public final class ServerList {
         return valid(json) ? json : null;
     }
 
+    /**
+     * Writes a packaged default list (same format as servers.json) when the player has no saved list yet, so a build
+     * can ship extra servers beside the built-in one. Invalid entries are dropped; a list the player edited is kept.
+     */
+    public void seed(String json) {
+        if (json == null || new File(dir, SAVED).exists()) {
+            return;
+        }
+        Object top;
+        try {
+            top = Json.parse(json);
+        } catch (IllegalArgumentException e) {
+            return;
+        }
+        if (!(top instanceof List)) {
+            return;
+        }
+        List<String[]> list = new ArrayList<String[]>();
+        for (Object item : (List<?>) top) {
+            if (!(item instanceof Map)) {
+                continue;
+            }
+            Object host = ((Map<?, ?>) item).get("host");
+            Object ports = ((Map<?, ?>) item).get("ports");
+            String p = ports instanceof String ? ((String) ports).trim() : "";
+            if (host instanceof String && descriptor((String) host, p) != null) {
+                String[] entry = {((String) host).trim(), p};
+                if (indexOf(list, entry) < 0) {
+                    list.add(entry);
+                }
+            }
+        }
+        writeSaved(list);
+    }
+
     /** Adds (or moves to the end) a valid server. */
     public boolean save(String host, String ports) {
         if (descriptor(host, ports) == null) {
