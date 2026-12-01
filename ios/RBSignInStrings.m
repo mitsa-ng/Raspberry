@@ -1,6 +1,14 @@
 #import "RBSignInStrings.h"
 
-static NSString *const RBSignInLanguageDefaultsKey = @"org.raspberry.signin.language";
+// A file, like the server list: NSUserDefaults may not reach disk before the app is killed or exits.
+static NSURL *_Nullable RBSignInLanguageFileURL(void) {
+    NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
+                                                          inDomains:NSUserDomainMask]
+                         .firstObject;
+    return [[support URLByAppendingPathComponent:@"raspberry" isDirectory:YES]
+        URLByAppendingPathComponent:@"language.txt"
+                        isDirectory:NO];
+}
 
 NSArray<NSString *> *RBSignInLanguageCodes(void) {
     return @[ @"en", @"zh-Hant", @"ja", @"ko", @"th" ];
@@ -162,7 +170,8 @@ static NSString *RBSignInLanguageForTag(NSString *tag) {
 }
 
 NSString *RBSignInLanguage(void) {
-    NSString *saved = [NSUserDefaults.standardUserDefaults stringForKey:RBSignInLanguageDefaultsKey];
+    NSURL *url = RBSignInLanguageFileURL();
+    NSString *saved = url != nil ? [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil] : nil;
     if (saved != nil && [RBSignInLanguageCodes() containsObject:saved]) {
         return saved;
     }
@@ -180,7 +189,17 @@ NSString *RBSignInLanguage(void) {
 
 void RBSignInSetLanguage(NSString *code) {
     if ([RBSignInLanguageCodes() containsObject:code]) {
-        [NSUserDefaults.standardUserDefaults setObject:code forKey:RBSignInLanguageDefaultsKey];
+        NSURL *url = RBSignInLanguageFileURL();
+        if (url != nil &&
+            [NSFileManager.defaultManager createDirectoryAtURL:url.URLByDeletingLastPathComponent
+                                   withIntermediateDirectories:YES
+                                                    attributes:nil
+                                                         error:nil]) {
+            [[code dataUsingEncoding:NSUTF8StringEncoding] writeToURL:url
+                                                              options:NSDataWritingAtomic |
+                                                                      NSDataWritingFileProtectionNone
+                                                                error:nil];
+        }
     }
 }
 

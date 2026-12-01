@@ -6,7 +6,7 @@
 NS_ASSUME_NONNULL_BEGIN
 
 /// Text of the sign-in card and its server dialogs in the game's languages: en, zh-Hant, ja, ko, th (the order of
-/// RBSignInLanguageCodes). The player's choice is kept in NSUserDefaults; until then the device's language is used.
+/// RBSignInLanguageCodes). The player's choice is kept in Application Support/raspberry/language.txt; until then the device's language is used.
 FOUNDATION_EXPORT NSArray<NSString *> *RBSignInLanguageCodes(void);
 
 /// The language's own name, e.g. "日本語".
