@@ -13,6 +13,7 @@
 #import "RBAuthUIKitOwnerConditions.h"
 #import "RBAuthUIKitSignInOverlay.h"
 #import "RBEndpoint.h"
+#import "RBServerList.h"
 #import "RBLockedMainImageIdentity.h"
 #import "RBNoticeRouteClient.h"
 #import "RBNoticeRouteErrorAdapter.h"
@@ -728,6 +729,11 @@ static BOOL RBRaspberryRuntimePrepareErrors(
 
 static RBEndpoint * _Nullable RBRaspberryRuntimeLoadBundleEndpoint(void) {
     @try {
+        // The server the player chose (RBServerList) wins over the IPA's default.
+        RBEndpoint *chosen = RBRaspberryRuntimeLoadEndpointFromFileURL([RBServerList overrideFileURL]);
+        if (chosen != nil) {
+            return chosen;
+        }
         NSURL *resourceURL = NSBundle.mainBundle.resourceURL;
         if (resourceURL == nil) {
             return nil;

@@ -1,6 +1,7 @@
 #import "RBAuthUIKitSignInOverlay.h"
 
 #import "RBAuthUIKitOwnerConditions.h"
+#import "RBServerList.h"
 
 NSString *const RBAuthSignInOverlayAccessibilityIdentifier =
     @"raspberry.auth.signin.overlay";
@@ -17,6 +18,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
 @property(nonatomic, strong, nullable) UILabel *titleLabel;
 @property(nonatomic, strong, nullable) UILabel *statusLabel;
 @property(nonatomic, strong, nullable) UIButton *signInButton;
+@property(nonatomic, strong, nullable) UIButton *serverButton;
 - (void)ensureViewsCreated;
 - (void)updateContentsForCurrentState;
 - (void)handleSignInButtonTap:(id)sender;
@@ -177,9 +179,19 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                action:@selector(handleSignInButtonTap:)
      forControlEvents:UIControlEventTouchUpInside];
 
+    UIButton *server = [UIButton buttonWithType:UIButtonTypeSystem];
+    server.translatesAutoresizingMaskIntoConstraints = NO;
+    [server setTitleColor:[UIColor colorWithWhite:0.80 alpha:1.0] forState:UIControlStateNormal];
+    server.titleLabel.font = [UIFont systemFontOfSize:13.0];
+    server.titleLabel.numberOfLines = 0;
+    server.titleLabel.textAlignment = NSTextAlignmentCenter;
+    server.accessibilityIdentifier = @"raspberry.auth.signin.server";
+    [server addTarget:self action:@selector(handleServerButtonTap:) forControlEvents:UIControlEventTouchUpInside];
+
     [card addSubview:titleLabel];
     [card addSubview:statusLabel];
     [card addSubview:button];
+    [card addSubview:server];
     [overlay addSubview:card];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -214,8 +226,13 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
         [card.trailingAnchor constraintEqualToAnchor:button.trailingAnchor
                                             constant:20.0],
         [button.heightAnchor constraintEqualToConstant:46.0],
-        [card.bottomAnchor constraintEqualToAnchor:button.bottomAnchor
-                                          constant:24.0],
+
+        [server.topAnchor constraintEqualToAnchor:button.bottomAnchor constant:12.0],
+        [server.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20.0],
+        [card.trailingAnchor constraintEqualToAnchor:server.trailingAnchor constant:20.0],
+        [server.heightAnchor constraintGreaterThanOrEqualToConstant:30.0],
+        [card.bottomAnchor constraintEqualToAnchor:server.bottomAnchor
+                                          constant:16.0],
     ]];
 
     _overlayView = overlay;
@@ -223,6 +240,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     _titleLabel = titleLabel;
     _statusLabel = statusLabel;
     _signInButton = button;
+    _serverButton = server;
 }
 
 - (void)updateContentsForCurrentState {
@@ -284,11 +302,143 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     BOOL canStart = _sessionController.canStartSignIn;
     _signInButton.enabled = canStart;
     _signInButton.alpha = canStart ? 1.0 : 0.6;
+    _serverButton.enabled = canStart;
+    NSString *host = [RBServerList currentHost] ?: @"?";
+    [_serverButton setTitle:[NSString stringWithFormat:@"Server: %@  \u25BE", host] forState:UIControlStateNormal];
 }
 
 - (void)handleSignInButtonTap:(id)sender {
     (void)sender;
     [self triggerSignIn];
+}
+
+// The topmost view controller of the synced foreground owner, to present the server list from.
+- (nullable UIViewController *)presenter {
+    UIViewController *top = _foregroundOwner;
+    while (top.presentedViewController != nil) {
+        top = top.presentedViewController;
+    }
+    return top;
+}
+
+- (void)askRestartForHost:(NSString *)host {
+    UIViewController *presenter = [self presenter];
+    if (presenter == nil) {
+        return;
+    }
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:@"Server changed"
+                         message:[NSString stringWithFormat:@"LINE PLAY will close. Open it again to connect to %@.", host]
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+                                                (void)action;
+                                                exit(0); // the socket routing is set up once, at start
+                                            }]];
+    [presenter presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)showAddServer {
+    UIViewController *presenter = [self presenter];
+    if (presenter == nil) {
+        return;
+    }
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:@"Add server"
+                         message:@"Host name or IPv4 address. Ports only when the server moved them, e.g. 443=8443,80=8080."
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = @"play.example.com";
+        field.keyboardType = UIKeyboardTypeASCIICapable; // a host is ASCII: never a Zhuyin or Kana layout
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+    }];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = @"Ports (optional)";
+        field.keyboardType = UIKeyboardTypeASCIICapable;
+        field.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        field.autocorrectionType = UITextAutocorrectionTypeNo;
+    }];
+    __weak typeof(self) weakSelf = self;
+    __weak UIAlertController *weakAlert = alert;
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Connect"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+                                                (void)action;
+                                                NSString *host = weakAlert.textFields[0].text ?: @"";
+                                                NSString *ports = weakAlert.textFields[1].text ?: @"";
+                                                if (![RBServerList saveServerWithHost:host ports:ports] ||
+                                                    ![RBServerList chooseServerWithHost:host ports:ports]) {
+                                                    [weakSelf showInvalidServer];
+                                                    return;
+                                                }
+                                                [weakSelf askRestartForHost:host];
+                                            }]];
+    [presenter presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)showInvalidServer {
+    UIViewController *presenter = [self presenter];
+    if (presenter == nil) {
+        return;
+    }
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Not a valid server"
+                                                                   message:@"Check the host name and the ports."
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [presenter presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)handleServerButtonTap:(id)sender {
+    UIViewController *presenter = [self presenter];
+    if (presenter == nil) {
+        return;
+    }
+    NSString *current = [RBServerList currentHost];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Server"
+                                                                   message:nil
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    NSString *defaultHost = [RBServerList defaultHost];
+    if (defaultHost != nil) {
+        NSString *title = [NSString stringWithFormat:@"%@ (default)", defaultHost];
+        [sheet addAction:[UIAlertAction actionWithTitle:title
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *action) {
+                                                    (void)action;
+                                                    [RBServerList chooseDefaultServer];
+                                                    if (![defaultHost isEqualToString:current]) {
+                                                        [weakSelf askRestartForHost:defaultHost];
+                                                    }
+                                                }]];
+    }
+    for (NSDictionary<NSString *, NSString *> *server in [RBServerList savedServers]) {
+        NSString *host = server[@"host"], *ports = server[@"ports"];
+        NSString *title = ports.length > 0 ? [NSString stringWithFormat:@"%@ (%@)", host, ports] : host;
+        [sheet addAction:[UIAlertAction actionWithTitle:title
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *action) {
+                                                    (void)action;
+                                                    if (![RBServerList chooseServerWithHost:host ports:ports]) {
+                                                        [weakSelf showInvalidServer];
+                                                        return;
+                                                    }
+                                                    [weakSelf askRestartForHost:host];
+                                                }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Add server…"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+                                                (void)action;
+                                                [weakSelf showAddServer];
+                                            }]];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    UIView *source = [sender isKindOfClass:UIView.class] ? sender : _serverButton;
+    sheet.popoverPresentationController.sourceView = source;
+    sheet.popoverPresentationController.sourceRect = source.bounds;
+    [presenter presentViewController:sheet animated:YES completion:nil];
 }
 
 @end
