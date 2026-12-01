@@ -1229,6 +1229,7 @@ public final class Raspberry {
                     if (list != null) {
                         list.recordSignIn();
                     }
+                    launchCardPending = false; // just signed in: no Continue card in this run
                     if (app == null || deviceUuid(app).length() == 0) {
                         failed = true;
                         bindButtons();
