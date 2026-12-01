@@ -263,6 +263,9 @@ public final class Raspberry {
                 if (id.equals("shop-scrollbar") && !installQolShopScrollbar()) {
                     Log.w("raspberry", "qol shop-scrollbar not installed");
                 }
+                if (id.equals("item-download") && !installQolItemDownload()) {
+                    Log.w("raspberry", "qol item-download not installed");
+                }
             }
         } catch (Throwable t) {
             Log.w("raspberry", "qol skipped " + t.getClass().getSimpleName());
@@ -453,6 +456,24 @@ public final class Raspberry {
     private static native boolean installNative(String host, int[] ports);
     private static native boolean nativeSetAuthUuid(String uuid);
     private static native boolean installQolShopScrollbar();
+    private static native boolean installQolItemDownload();
+
+    /** Native upcall (qol_itemdl_android.c): Settings → Manage Storage was built (shown) or destroyed. */
+    public static void itemDownloadPage(long layer, boolean shown) {
+        ItemDownload.page(layer, shown);
+    }
+
+    /** The resumed game activity, or null. */
+    static Activity currentActivity() {
+        Activity a = resumedActivity;
+        return a != null && !a.isFinishing() && !a.isDestroyed() ? a : null;
+    }
+
+    /** The server's HTTPS origin, or null before an endpoint is known. */
+    static String httpsOrigin() {
+        Descriptor d = endpoint;
+        return d == null ? null : "https://" + d.httpsAuthority();
+    }
     private static native boolean nativeOnReauthComplete(long epoch, String uuid);
 
     /** Native upcall for closed session/auth reset reasons. */

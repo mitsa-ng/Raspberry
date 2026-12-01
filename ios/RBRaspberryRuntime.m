@@ -13,6 +13,7 @@
 #import "RBAuthUIKitOwnerConditions.h"
 #import "RBAuthUIKitSignInOverlay.h"
 #import "RBEndpoint.h"
+#import "RBQoLItemDownload.h"
 #import "RBServerList.h"
 #import "RBLockedMainImageIdentity.h"
 #import "RBNoticeRouteClient.h"
@@ -1506,9 +1507,6 @@ static void RBRaspberryRuntimeInstallQoL(
     }
     NSArray<NSString *> *ids = [list componentsSeparatedByCharactersInSet:
         NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    if (![ids containsObject:@"shop-scrollbar"]) {
-        return;
-    }
     rb_ios_qol_image image = {0};
     if ((mainImage->textInitialProtection & VM_PROT_EXECUTE) != 0 &&
         mainImage->textVMAddress == RBRaspberryRuntimePreferredImageBase &&
@@ -1521,9 +1519,18 @@ static void RBRaspberryRuntimeInstallQoL(
         image.data_rva = mainImage->dataVMAddress - RBRaspberryRuntimePreferredImageBase;
         image.data_size = mainImage->dataVMSize;
     }
-    int rc = rb_ios_qol_shop_scrollbar_install(&image);
-    os_log(OS_LOG_DEFAULT, "raspberry-ios qol shop-scrollbar %{public}s",
-        rc == 0 ? "ok" : "failed");
+    if ([ids containsObject:@"shop-scrollbar"]) {
+        int rc = rb_ios_qol_shop_scrollbar_install(&image);
+        os_log(OS_LOG_DEFAULT, "raspberry-ios qol shop-scrollbar %{public}s",
+            rc == 0 ? "ok" : "failed");
+    }
+    if ([ids containsObject:@"item-download"]) {
+        int rc = RBQoLItemDownloadInstall(&image, ^NSString *_Nullable {
+            return RBRaspberryRuntimeActiveEndpoint().httpsOrigin;
+        });
+        os_log(OS_LOG_DEFAULT, "raspberry-ios qol item-download %{public}s",
+            rc == 0 ? "ok" : "failed");
+    }
 }
 
 static void RBRaspberryRuntimeOnLoginReadyMain(uint32_t source) {

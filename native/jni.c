@@ -155,6 +155,61 @@ out:
 }
 
 int rb_qol_install_shop_scrollbar(void);
+int rb_qol_install_item_download(void);
+
+static jclass g_idl_cls;
+static jmethodID g_idl_mid;
+
+/* Called from the game thread by native/qol_itemdl_android.c: Raspberry.itemDownloadPage(layer, shown). */
+void rb_jni_item_download_page(void *layer, int shown) {
+    JavaVM *vm = __atomic_load_n(&g_vm, __ATOMIC_ACQUIRE);
+    jclass cls = __atomic_load_n(&g_idl_cls, __ATOMIC_ACQUIRE);
+    jmethodID mid = __atomic_load_n(&g_idl_mid, __ATOMIC_ACQUIRE);
+    JNIEnv *env = NULL;
+    int attached = 0;
+    jint rc;
+
+    if (!vm || !cls || !mid) {
+        return;
+    }
+    rc = (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6);
+    if (rc == JNI_EDETACHED) {
+        if ((*vm)->AttachCurrentThread(vm, &env, NULL) != JNI_OK || !env) {
+            return;
+        }
+        attached = 1;
+    } else if (rc != JNI_OK || !env) {
+        return;
+    }
+    (*env)->CallStaticVoidMethod(env, cls, mid, (jlong)(uintptr_t)layer, shown ? JNI_TRUE : JNI_FALSE);
+    clear_exc(env);
+    if (attached) {
+        (*vm)->DetachCurrentThread(vm);
+    }
+}
+
+/* Optional QoL patch "item-download"; call only after installNative succeeded. */
+JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installQolItemDownload(JNIEnv *env, jclass clazz) {
+    jmethodID mid;
+    jclass gref;
+    if (!env || !clazz) {
+        return JNI_FALSE;
+    }
+    if (!__atomic_load_n(&g_idl_cls, __ATOMIC_ACQUIRE)) {
+        mid = (*env)->GetStaticMethodID(env, clazz, "itemDownloadPage", "(JZ)V");
+        if (!mid) {
+            clear_exc(env);
+            return JNI_FALSE;
+        }
+        gref = (*env)->NewGlobalRef(env, clazz);
+        if (!gref) {
+            return JNI_FALSE;
+        }
+        __atomic_store_n(&g_idl_mid, mid, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_idl_cls, gref, __ATOMIC_RELEASE);
+    }
+    return rb_qol_install_item_download() == 0 ? JNI_TRUE : JNI_FALSE;
+}
 
 /* Optional QoL patch; call only after installNative succeeded. */
 JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installQolShopScrollbar(JNIEnv *env, jclass clazz) {
