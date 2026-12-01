@@ -34,6 +34,18 @@ static NSURL *_Nullable RBServerListFileURL(NSString *name) {
     return [directory URLByAppendingPathComponent:name isDirectory:NO];
 }
 
+// naot-client: a file the IPA ships next to endpoint.json (raspberry/<name>), or nil.
+static NSURL *_Nullable RBServerListBundleURL(NSString *name) {
+#if RB_SERVER_LIST_TESTING
+    if (RBServerListTestingDirectory != nil) {
+        return [RBServerListTestingBuiltInURL.URLByDeletingLastPathComponent URLByAppendingPathComponent:name];
+    }
+#endif
+    return [[NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"raspberry" isDirectory:YES]
+        URLByAppendingPathComponent:name
+                        isDirectory:NO];
+}
+
 static NSURL *_Nullable RBServerListBuiltInURL(void) {
 #if RB_SERVER_LIST_TESTING
     if (RBServerListTestingDirectory != nil) {
@@ -86,6 +98,10 @@ static NSString *RBServerListTrim(NSString *value) {
 
 + (NSArray<NSDictionary<NSString *, NSString *> *> *)savedServers {
     NSData *data = [NSData dataWithContentsOfURL:RBServerListFileURL(RBServerListSavedName)];
+    if (data == nil) {
+        // naot-client: until the player has a list of their own, the IPA's presets (raspberry/servers.json).
+        data = [NSData dataWithContentsOfURL:RBServerListBundleURL(@"servers.json")];
+    }
     id raw = data != nil ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
     if (![raw isKindOfClass:NSArray.class]) {
         return @[];
@@ -226,6 +242,13 @@ static NSString *RBServerListTrim(NSString *value) {
 + (BOOL)isCurrentServerWithHost:(NSString *)host ports:(NSString *)ports {
     NSData *data = [self descriptorForHost:host ports:ports];
     return data != nil && [RBServerListRunning isEqualToData:data];
+}
+
++ (BOOL)currentServerAllowsGuest {
+    NSData *data = [NSData dataWithContentsOfURL:RBServerListBundleURL(@"guest-hosts.json")];
+    id hosts = data != nil ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    NSString *current = [self currentHost];
+    return [hosts isKindOfClass:NSArray.class] && current != nil && [hosts containsObject:current];
 }
 
 + (nullable NSString *)builtInHost {

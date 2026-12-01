@@ -357,11 +357,13 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     BOOL canStart = _sessionController.canStartSignIn || signedIn;
     _signInButton.enabled = canStart;
     _signInButton.alpha = canStart ? 1.0 : 0.6;
-    _guestButton.enabled = canStart && !signedIn;
+    BOOL guest = !signedIn && [RBServerList currentServerAllowsGuest];
+    _guestButton.enabled = canStart && guest;
     _guestButton.alpha = canStart ? 1.0 : 0.6;
-    _guestButton.hidden = signedIn; // the launch card: already signed in
-    _guestTop.constant = signedIn ? 0.0 : 10.0;
-    _guestHeight.constant = signedIn ? 0.0 : 46.0;
+    // Hidden on the launch card (already signed in) and on servers without guest sign-in.
+    _guestButton.hidden = !guest;
+    _guestTop.constant = guest ? 10.0 : 0.0;
+    _guestHeight.constant = guest ? 46.0 : 0.0;
     _serverButton.enabled = canStart;
     NSString *host = [RBServerList currentHost] ?: @"?";
     [_serverButton setTitle:[RBSignInTextWith(@"server.row", host) stringByAppendingString:@"  \u25BE"]

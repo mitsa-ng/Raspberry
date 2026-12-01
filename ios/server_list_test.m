@@ -39,6 +39,15 @@ int main(void) {
         [[RBServerList descriptorForHost:@"ipa.example.com" ports:@""] writeToURL:builtIn atomically:YES];
 
         CHECK([Start(builtIn) isEqualToString:@"ipa.example.com"], "first start uses the IPA's server");
+        NSURL *presets = [root URLByAppendingPathComponent:@"servers.json"];
+        [@"[{\"host\":\"preset.example.com\",\"ports\":\"\"}]" writeToURL:presets atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        CHECK([Hosts() isEqualToArray:(@[ @"preset.example.com" ])], "presets until the player has a list");
+        [@"[\"ipa.example.com\"]" writeToURL:[root URLByAppendingPathComponent:@"guest-hosts.json"] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        CHECK([RBServerList currentServerAllowsGuest], "guest on a listed host");
+        [RBServerList removeServerWithHost:@"preset.example.com" ports:@""];
+        CHECK([RBServerList savedServers].count == 0, "a removed preset stays removed");
+        [NSFileManager.defaultManager removeItemAtURL:[Dir URLByAppendingPathComponent:@"servers.json"] error:nil];
+        [NSFileManager.defaultManager removeItemAtURL:presets error:nil];
         CHECK([RBServerList saveServerWithHost:@"a.example.com" ports:@""], "save a");
         CHECK([RBServerList saveServerWithHost:@"b.example.com" ports:@"443=8443"], "save b");
         CHECK([RBServerList saveServerWithHost:@"c.example.com" ports:@""], "save c");

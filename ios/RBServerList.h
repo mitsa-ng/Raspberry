@@ -55,6 +55,10 @@ NS_ASSUME_NONNULL_BEGIN
 /// The host the next start connects to when nothing is picked: the last signed-in server's, else the IPA's.
 + (nullable NSString *)fallbackHost;
 
+/// naot-client: YES when the IPA's raspberry/guest-hosts.json (a JSON array of hosts) lists the current host: only
+/// those Cherry servers have guest sign-in.
++ (BOOL)currentServerAllowsGuest;
+
 /// The IPA's host (raspberry/endpoint.json), or nil.
 + (nullable NSString *)builtInHost;
 
