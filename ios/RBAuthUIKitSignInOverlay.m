@@ -371,10 +371,11 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                               style:UIAlertActionStyleDestructive
                                             handler:^(UIAlertAction *action) {
                                                 (void)action;
-                                                BOOL wasChosen = [RBServerList isChosenServerWithHost:oldHost ports:oldPorts];
+                                                BOOL wasCurrent = [RBServerList isCurrentServerWithHost:oldHost ports:oldPorts];
                                                 [RBServerList removeServerWithHost:oldHost ports:oldPorts];
-                                                if (wasChosen) {
-                                                    [weakSelf askRestartForHost:[RBServerList defaultHost] ?: @"the default server"];
+                                                NSString *fallback = [RBServerList fallbackHost];
+                                                if (wasCurrent && fallback != nil) {
+                                                    [weakSelf askRestartForHost:fallback];
                                                 }
                                             }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"Save"
@@ -383,7 +384,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                 (void)action;
                                                 NSString *host = weakAlert.textFields[0].text ?: @"";
                                                 NSString *ports = weakAlert.textFields[1].text ?: @"";
-                                                BOOL wasChosen = [RBServerList isChosenServerWithHost:oldHost ports:oldPorts];
+                                                BOOL wasCurrent = [RBServerList isCurrentServerWithHost:oldHost ports:oldPorts];
                                                 if (![RBServerList replaceServerWithHost:oldHost
                                                                                    ports:oldPorts
                                                                                 withHost:host
@@ -391,8 +392,8 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                     [weakSelf showInvalidServer];
                                                     return;
                                                 }
-                                                if (wasChosen) {
-                                                    [weakSelf askRestartForHost:[RBServerList currentHost] ?: host];
+                                                if (wasCurrent) {
+                                                    [weakSelf askRestartForHost:host];
                                                 }
                                             }]];
     [presenter presentViewController:alert animated:YES completion:nil];
@@ -474,26 +475,38 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                                    message:nil
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
-    NSString *defaultHost = [RBServerList defaultHost];
-    if (defaultHost != nil) {
-        NSString *title = [NSString stringWithFormat:@"%@ (default)", defaultHost];
+    NSString *builtInHost = [RBServerList builtInHost];
+    BOOL onSaved = NO;
+    for (NSDictionary<NSString *, NSString *> *server in [RBServerList savedServers]) {
+        onSaved = onSaved || [RBServerList isCurrentServerWithHost:server[@"host"] ports:server[@"ports"]];
+    }
+    if (builtInHost != nil) {
+        BOOL isCurrent = !onSaved && [builtInHost isEqualToString:current];
+        NSString *title = isCurrent ? [NSString stringWithFormat:@"\u2713 %@", builtInHost] : builtInHost;
         [sheet addAction:[UIAlertAction actionWithTitle:title
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *action) {
                                                     (void)action;
-                                                    [RBServerList chooseDefaultServer];
-                                                    if (![defaultHost isEqualToString:current]) {
-                                                        [weakSelf askRestartForHost:defaultHost];
+                                                    if (!isCurrent) {
+                                                        [RBServerList chooseBuiltInServer];
+                                                        [weakSelf askRestartForHost:builtInHost];
                                                     }
                                                 }]];
     }
     for (NSDictionary<NSString *, NSString *> *server in [RBServerList savedServers]) {
         NSString *host = server[@"host"], *ports = server[@"ports"];
+        BOOL isCurrent = [RBServerList isCurrentServerWithHost:host ports:ports];
         NSString *title = ports.length > 0 ? [NSString stringWithFormat:@"%@ (%@)", host, ports] : host;
+        if (isCurrent) {
+            title = [@"\u2713 " stringByAppendingString:title];
+        }
         [sheet addAction:[UIAlertAction actionWithTitle:title
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *action) {
                                                     (void)action;
+                                                    if (isCurrent) {
+                                                        return;
+                                                    }
                                                     if (![RBServerList chooseServerWithHost:host ports:ports]) {
                                                         [weakSelf showInvalidServer];
                                                         return;

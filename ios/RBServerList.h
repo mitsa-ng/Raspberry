@@ -5,10 +5,10 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// The player's server list. The IPA's raspberry/endpoint.json is the default server; a player may add
-/// servers (kept in NSUserDefaults) and choose one, which is written as an endpoint descriptor to
-/// Application Support/raspberry/endpoint-override.json. The runtime reads the override first at the next start (the
-/// socket routing is set up once, at start), so a switch asks for a restart.
+/// The player's server list. Players add servers (kept in NSUserDefaults) and pick one; the pick is used by the next
+/// start only (Application Support/raspberry/endpoint-next.json). A sign-in records the server it was made on
+/// (endpoint-last.json), and later starts connect there. The IPA's raspberry/endpoint.json is used only until the
+/// first sign-in. The socket routing is set up once, at start, so a switch asks for a restart.
 @interface RBServerList : NSObject
 
 /// The saved servers, in order: dictionaries with "host" and "ports" (a port map such as "443=8443,80=8080", or "").
@@ -21,39 +21,50 @@ NS_ASSUME_NONNULL_BEGIN
 /// Adds (or moves to the end) a server after checking it builds a valid endpoint. Returns NO for an invalid one.
 + (BOOL)saveServerWithHost:(NSString *)host ports:(NSString *)ports;
 
-/// Replaces the saved server oldHost/oldPorts with host/ports, in the same place. When the old one was the chosen server,
-/// the override is rewritten for the new one. Returns NO when the new one is invalid or the old one is not saved.
+/// Replaces the saved server oldHost/oldPorts with host/ports, in the same place. Returns NO when the new one is
+/// invalid or the old one is not saved. When the old one is the current server, the next start uses the new one; when
+/// it is the last signed-in server, that record follows the edit.
 + (BOOL)replaceServerWithHost:(NSString *)oldHost
                         ports:(NSString *)oldPorts
                      withHost:(NSString *)host
                         ports:(NSString *)ports;
 
-/// Removes a saved server. When it was the chosen server the override goes too, so the next start uses the default.
+/// Removes a saved server, with any pick or sign-in record of it, so the next start uses the last signed-in server
+/// that is left (or the IPA's).
 + (void)removeServerWithHost:(NSString *)host ports:(NSString *)ports;
 
-/// YES when the override names host/ports (the server the next start connects to).
-+ (BOOL)isChosenServerWithHost:(NSString *)host ports:(NSString *)ports;
-
-/// Writes the override for host/ports (the next start connects there). Returns NO when invalid or unwritable.
+/// Picks host/ports for the next start. Returns NO when invalid or unwritable.
 + (BOOL)chooseServerWithHost:(NSString *)host ports:(NSString *)ports;
 
-/// Removes the override: the next start uses the IPA's default server.
-+ (void)chooseDefaultServer;
+/// Picks the IPA's server for the next start.
++ (void)chooseBuiltInServer;
 
-/// The host the app connects to now: the override's, else the IPA's raspberry/endpoint.json, else nil.
+/// Called once by the runtime at start: the descriptor to connect to (the pick, which is used up, else the last
+/// signed-in server), or nil for the IPA's.
++ (nullable NSData *)startDescriptor;
+
+/// Records the server this run connected to as the last signed-in one.
++ (void)recordSignIn;
+
+/// YES when this run is connected to host/ports.
++ (BOOL)isCurrentServerWithHost:(NSString *)host ports:(NSString *)ports;
+
+/// The host this run is connected to.
 + (nullable NSString *)currentHost;
 
-/// The IPA's default host (raspberry/endpoint.json), or nil.
-+ (nullable NSString *)defaultHost;
+/// The host the next start connects to when nothing is picked: the last signed-in server's, else the IPA's.
++ (nullable NSString *)fallbackHost;
 
-/// The override file's URL (in this app's Application Support/raspberry), or nil when unavailable.
-+ (nullable NSURL *)overrideFileURL;
+/// The IPA's host (raspberry/endpoint.json), or nil.
++ (nullable NSString *)builtInHost;
 
 @end
 
 #if RB_SERVER_LIST_TESTING
-/// Host tests: keep the list and the override in the given places instead of the app's.
-FOUNDATION_EXPORT void RBServerListSetTestingStorage(NSUserDefaults *defaults, NSURL *overrideURL);
+/// Host tests: keep the list and the files in the given places, and forget this run's start descriptor.
+FOUNDATION_EXPORT void RBServerListSetTestingStorage(NSUserDefaults *defaults,
+                                                     NSURL *directory,
+                                                     NSURL *_Nullable builtInURL);
 #endif
 
 NS_ASSUME_NONNULL_END

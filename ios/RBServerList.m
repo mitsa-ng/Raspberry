@@ -3,15 +3,22 @@
 #import "RBEndpoint.h"
 
 static NSString *const RBServerListDefaultsKey = @"org.raspberry.servers";
-static NSString *const RBServerListOverrideName = @"endpoint-override.json";
+static NSString *const RBServerListNextName = @"endpoint-next.json";
+static NSString *const RBServerListLastName = @"endpoint-last.json";
+
+// What this run connected to (startDescriptor), or nil for the IPA's server.
+static NSData *RBServerListRunning;
 
 #if RB_SERVER_LIST_TESTING
 static NSUserDefaults *RBServerListTestingDefaults;
-static NSURL *RBServerListTestingOverrideURL;
+static NSURL *RBServerListTestingDirectory;
+static NSURL *RBServerListTestingBuiltInURL;
 
-void RBServerListSetTestingStorage(NSUserDefaults *defaults, NSURL *overrideURL) {
+void RBServerListSetTestingStorage(NSUserDefaults *defaults, NSURL *directory, NSURL *_Nullable builtInURL) {
     RBServerListTestingDefaults = defaults;
-    RBServerListTestingOverrideURL = overrideURL;
+    RBServerListTestingDirectory = directory;
+    RBServerListTestingBuiltInURL = builtInURL;
+    RBServerListRunning = nil;
 }
 #endif
 
@@ -22,6 +29,60 @@ static NSUserDefaults *RBServerListDefaults(void) {
     }
 #endif
     return NSUserDefaults.standardUserDefaults;
+}
+
+static NSURL *_Nullable RBServerListFileURL(NSString *name) {
+    NSURL *directory = nil;
+#if RB_SERVER_LIST_TESTING
+    directory = RBServerListTestingDirectory;
+#endif
+    if (directory == nil) {
+        NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
+                                                              inDomains:NSUserDomainMask]
+                             .firstObject;
+        directory = [support URLByAppendingPathComponent:@"raspberry" isDirectory:YES];
+    }
+    return [directory URLByAppendingPathComponent:name isDirectory:NO];
+}
+
+static NSURL *_Nullable RBServerListBuiltInURL(void) {
+#if RB_SERVER_LIST_TESTING
+    if (RBServerListTestingDirectory != nil) {
+        return RBServerListTestingBuiltInURL;
+    }
+#endif
+    return [[NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"raspberry" isDirectory:YES]
+        URLByAppendingPathComponent:@"endpoint.json"
+                        isDirectory:NO];
+}
+
+// The file's descriptor when it is a valid endpoint.
+static NSData *_Nullable RBServerListReadValid(NSURL *_Nullable url) {
+    NSData *data = url != nil ? [NSData dataWithContentsOfURL:url] : nil;
+    return [RBEndpoint endpointWithJSONData:data error:nil] != nil ? data : nil;
+}
+
+static BOOL RBServerListWrite(NSString *name, NSData *data) {
+    NSURL *url = RBServerListFileURL(name);
+    if (url == nil ||
+        ![NSFileManager.defaultManager createDirectoryAtURL:url.URLByDeletingLastPathComponent
+                                withIntermediateDirectories:YES
+                                                 attributes:nil
+                                                      error:nil]) {
+        return NO;
+    }
+    return [data writeToURL:url options:NSDataWritingAtomic | NSDataWritingFileProtectionNone error:nil];
+}
+
+static void RBServerListDelete(NSString *name) {
+    NSURL *url = RBServerListFileURL(name);
+    if (url != nil) {
+        [NSFileManager.defaultManager removeItemAtURL:url error:nil];
+    }
+}
+
+static NSString *RBServerListTrim(NSString *value) {
+    return [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 }
 
 @implementation RBServerList
@@ -77,14 +138,10 @@ static NSUserDefaults *RBServerListDefaults(void) {
     if ([self descriptorForHost:host ports:ports] == nil) {
         return NO;
     }
-    NSString *h = [host stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
-    NSString *p = [ports stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSDictionary *entry = @{@"host" : RBServerListTrim(host), @"ports" : RBServerListTrim(ports)};
     NSMutableArray *list = [[self savedServers] mutableCopy];
-    [list filterUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *s, NSDictionary *bindings) {
-              (void)bindings;
-              return !([s[@"host"] isEqualToString:h] && [s[@"ports"] isEqualToString:p]);
-          }]];
-    [list addObject:@{@"host" : h, @"ports" : p}];
+    [list removeObject:entry];
+    [list addObject:entry];
     [RBServerListDefaults() setObject:list forKey:RBServerListDefaultsKey];
     return YES;
 }
@@ -93,20 +150,17 @@ static NSUserDefaults *RBServerListDefaults(void) {
                         ports:(NSString *)oldPorts
                      withHost:(NSString *)host
                         ports:(NSString *)ports {
-    if ([self descriptorForHost:host ports:ports] == nil) {
+    NSData *oldData = [self descriptorForHost:oldHost ports:oldPorts];
+    NSData *newData = [self descriptorForHost:host ports:ports];
+    if (newData == nil) {
         return NO;
     }
-    NSDictionary *old = @{@"host" : oldHost, @"ports" : oldPorts};
-    NSDictionary *entry = @{
-        @"host" : [host stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet],
-        @"ports" : [ports stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet]
-    };
+    NSDictionary *entry = @{@"host" : RBServerListTrim(host), @"ports" : RBServerListTrim(ports)};
     NSMutableArray *list = [[self savedServers] mutableCopy];
-    NSUInteger index = [list indexOfObject:old];
+    NSUInteger index = [list indexOfObject:@{@"host" : oldHost, @"ports" : oldPorts}];
     if (index == NSNotFound) {
         return NO;
     }
-    BOOL wasChosen = [self isChosenServerWithHost:oldHost ports:oldPorts];
     list[index] = entry;
     for (NSUInteger i = list.count; i-- > 0;) {
         if (i != index && [list[i] isEqual:entry]) {
@@ -114,79 +168,76 @@ static NSUserDefaults *RBServerListDefaults(void) {
         }
     }
     [RBServerListDefaults() setObject:list forKey:RBServerListDefaultsKey];
-    return wasChosen ? [self chooseServerWithHost:entry[@"host"] ports:entry[@"ports"]] : YES;
+    if (oldData == nil) {
+        return YES;
+    }
+    if ([[NSData dataWithContentsOfURL:RBServerListFileURL(RBServerListLastName)] isEqualToData:oldData]) {
+        RBServerListWrite(RBServerListLastName, newData);
+    }
+    if ([[NSData dataWithContentsOfURL:RBServerListFileURL(RBServerListNextName)] isEqualToData:oldData] ||
+        [RBServerListRunning isEqualToData:oldData]) {
+        return RBServerListWrite(RBServerListNextName, newData);
+    }
+    return YES;
 }
 
 + (void)removeServerWithHost:(NSString *)host ports:(NSString *)ports {
-    if ([self isChosenServerWithHost:host ports:ports]) {
-        [self chooseDefaultServer];
+    NSData *data = [self descriptorForHost:host ports:ports];
+    if (data != nil) {
+        for (NSString *name in @[ RBServerListNextName, RBServerListLastName ]) {
+            if ([[NSData dataWithContentsOfURL:RBServerListFileURL(name)] isEqualToData:data]) {
+                RBServerListDelete(name);
+            }
+        }
     }
     NSMutableArray *list = [[self savedServers] mutableCopy];
     [list removeObject:@{@"host" : host, @"ports" : ports}];
     [RBServerListDefaults() setObject:list forKey:RBServerListDefaultsKey];
 }
 
-+ (BOOL)isChosenServerWithHost:(NSString *)host ports:(NSString *)ports {
-    NSData *wanted = [self descriptorForHost:host ports:ports];
-    NSURL *url = [self overrideFileURL];
-    if (wanted == nil || url == nil) {
-        return NO;
-    }
-    // chooseServerWithHost:ports: writes exactly this descriptor (sorted keys), so the bytes match.
-    return [[NSData dataWithContentsOfURL:url] isEqualToData:wanted];
-}
-
-+ (nullable NSURL *)overrideFileURL {
-#if RB_SERVER_LIST_TESTING
-    if (RBServerListTestingOverrideURL != nil) {
-        return RBServerListTestingOverrideURL;
-    }
-#endif
-    NSURL *support = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory
-                                                          inDomains:NSUserDomainMask]
-                         .firstObject;
-    if (support == nil) {
-        return nil;
-    }
-    return [[support URLByAppendingPathComponent:@"raspberry" isDirectory:YES]
-        URLByAppendingPathComponent:RBServerListOverrideName
-                        isDirectory:NO];
-}
-
 + (BOOL)chooseServerWithHost:(NSString *)host ports:(NSString *)ports {
     NSData *data = [self descriptorForHost:host ports:ports];
-    NSURL *url = [self overrideFileURL];
-    if (data == nil || url == nil) {
-        return NO;
-    }
-    NSError *error = nil;
-    if (![NSFileManager.defaultManager createDirectoryAtURL:url.URLByDeletingLastPathComponent
-                                withIntermediateDirectories:YES
-                                                 attributes:nil
-                                                      error:&error]) {
-        return NO;
-    }
-    return [data writeToURL:url options:NSDataWritingAtomic | NSDataWritingFileProtectionNone error:&error];
+    return data != nil && RBServerListWrite(RBServerListNextName, data);
 }
 
-+ (nullable NSString *)defaultHost {
-    NSURL *resourceURL = NSBundle.mainBundle.resourceURL;
-    NSURL *url = [[resourceURL URLByAppendingPathComponent:@"raspberry" isDirectory:YES]
-        URLByAppendingPathComponent:@"endpoint.json"
-                        isDirectory:NO];
-    return [RBEndpoint endpointFromFileURL:url error:nil].host;
++ (void)chooseBuiltInServer {
+    NSData *data = RBServerListReadValid(RBServerListBuiltInURL());
+    if (data == nil || !RBServerListWrite(RBServerListNextName, data)) {
+        RBServerListDelete(RBServerListNextName);
+    }
+}
+
++ (nullable NSData *)startDescriptor {
+    NSData *next = RBServerListReadValid(RBServerListFileURL(RBServerListNextName));
+    RBServerListDelete(RBServerListNextName); // a pick is for one start; a sign-in makes it stick
+    RBServerListRunning = next ?: RBServerListReadValid(RBServerListFileURL(RBServerListLastName));
+    return RBServerListRunning;
+}
+
++ (void)recordSignIn {
+    if (RBServerListRunning != nil) {
+        RBServerListWrite(RBServerListLastName, RBServerListRunning);
+    } else {
+        RBServerListDelete(RBServerListLastName);
+    }
+}
+
++ (BOOL)isCurrentServerWithHost:(NSString *)host ports:(NSString *)ports {
+    NSData *data = [self descriptorForHost:host ports:ports];
+    return data != nil && [RBServerListRunning isEqualToData:data];
+}
+
++ (nullable NSString *)builtInHost {
+    return [RBEndpoint endpointFromFileURL:RBServerListBuiltInURL() error:nil].host;
 }
 
 + (nullable NSString *)currentHost {
-    NSString *chosen = [RBEndpoint endpointFromFileURL:[self overrideFileURL] error:nil].host;
-    return chosen ?: [self defaultHost];
+    return [RBEndpoint endpointWithJSONData:RBServerListRunning error:nil].host ?: [self builtInHost];
 }
 
-+ (void)chooseDefaultServer {
-    NSURL *url = [self overrideFileURL];
-    if (url != nil) {
-        [NSFileManager.defaultManager removeItemAtURL:url error:nil];
-    }
++ (nullable NSString *)fallbackHost {
+    NSData *last = RBServerListReadValid(RBServerListFileURL(RBServerListLastName));
+    return [RBEndpoint endpointWithJSONData:last error:nil].host ?: [self builtInHost];
 }
 
 @end
