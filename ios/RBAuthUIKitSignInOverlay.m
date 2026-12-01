@@ -435,6 +435,17 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     [self presentDialog:alert];
 }
 
+// The saved servers except the one this run is connected to: that one is not edited or removed from under the game.
+- (NSArray<NSDictionary<NSString *, NSString *> *> *)editableServers {
+    NSMutableArray *out = [NSMutableArray array];
+    for (NSDictionary<NSString *, NSString *> *server in [RBServerList savedServers]) {
+        if (![RBServerList isCurrentServerWithHost:server[@"host"] ports:server[@"ports"]]) {
+            [out addObject:server];
+        }
+    }
+    return out;
+}
+
 - (void)showEditServerList {
     UIViewController *presenter = [self presenter];
     if (presenter == nil) {
@@ -444,7 +455,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                                    message:nil
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
-    for (NSDictionary<NSString *, NSString *> *server in [RBServerList savedServers]) {
+    for (NSDictionary<NSString *, NSString *> *server in [self editableServers]) {
         NSString *host = server[@"host"], *ports = server[@"ports"];
         NSString *title = ports.length > 0 ? [NSString stringWithFormat:@"%@ (%@)", host, ports] : host;
         [sheet addAction:[UIAlertAction actionWithTitle:title
@@ -584,7 +595,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                 (void)action;
                                                 [weakSelf showAddServer];
                                             }]];
-    if ([RBServerList savedServers].count > 0) {
+    if ([self editableServers].count > 0) {
         [sheet addAction:[UIAlertAction actionWithTitle:RBSignInText(@"server.edit.menu")
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *action) {
