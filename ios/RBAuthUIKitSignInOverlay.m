@@ -23,6 +23,8 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
 @property(nonatomic, strong, nullable) UILabel *statusLabel;
 @property(nonatomic, strong, nullable) UIButton *signInButton;
 @property(nonatomic, strong, nullable) UIButton *guestButton; // naot-client: Cherry guest sign-in
+@property(nonatomic, strong, nullable) NSLayoutConstraint *guestTop;
+@property(nonatomic, strong, nullable) NSLayoutConstraint *guestHeight;
 @property(nonatomic, strong, nullable) UIButton *serverButton;
 @property(nonatomic, strong, nullable) UIButton *languageButton;
 - (void)ensureViewsCreated;
@@ -228,6 +230,8 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     [card addSubview:language];
     [overlay addSubview:card];
 
+    NSLayoutConstraint *guestTop = [guest.topAnchor constraintEqualToAnchor:button.bottomAnchor constant:10.0];
+    NSLayoutConstraint *guestHeight = [guest.heightAnchor constraintEqualToConstant:46.0];
     [NSLayoutConstraint activateConstraints:@[
         [card.centerXAnchor constraintEqualToAnchor:overlay.centerXAnchor],
         [card.centerYAnchor constraintEqualToAnchor:overlay.centerYAnchor],
@@ -261,10 +265,10 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                             constant:20.0],
         [button.heightAnchor constraintEqualToConstant:46.0],
 
-        [guest.topAnchor constraintEqualToAnchor:button.bottomAnchor constant:10.0],
+        guestTop,
         [guest.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20.0],
         [card.trailingAnchor constraintEqualToAnchor:guest.trailingAnchor constant:20.0],
-        [guest.heightAnchor constraintEqualToConstant:46.0],
+        guestHeight,
 
         [server.topAnchor constraintEqualToAnchor:guest.bottomAnchor constant:12.0],
         [server.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20.0],
@@ -284,6 +288,8 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     _statusLabel = statusLabel;
     _signInButton = button;
     _guestButton = guest;
+    _guestTop = guestTop;
+    _guestHeight = guestHeight;
     _serverButton = server;
     _languageButton = language;
 }
@@ -354,6 +360,8 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     _guestButton.enabled = canStart && !signedIn;
     _guestButton.alpha = canStart ? 1.0 : 0.6;
     _guestButton.hidden = signedIn; // the launch card: already signed in
+    _guestTop.constant = signedIn ? 0.0 : 10.0;
+    _guestHeight.constant = signedIn ? 0.0 : 46.0;
     _serverButton.enabled = canStart;
     NSString *host = [RBServerList currentHost] ?: @"?";
     [_serverButton setTitle:[RBSignInTextWith(@"server.row", host) stringByAppendingString:@"  \u25BE"]
