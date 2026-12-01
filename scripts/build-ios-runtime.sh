@@ -49,6 +49,7 @@ objc_sources=(
     "$root/ios/RBAuthUIKitSignInOverlay.m"
     "$root/ios/RBAuthCallbackSanitizer.m"
     "$root/ios/RBServerList.m"
+    "$root/ios/RBSignInStrings.m"
 )
 
 for src in "${c_sources[@]}" "${objc_sources[@]}"; do

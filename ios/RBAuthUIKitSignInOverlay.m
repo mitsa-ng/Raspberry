@@ -2,6 +2,7 @@
 
 #import "RBAuthUIKitOwnerConditions.h"
 #import "RBServerList.h"
+#import "RBSignInStrings.h"
 
 NSString *const RBAuthSignInOverlayAccessibilityIdentifier =
     @"raspberry.auth.signin.overlay";
@@ -19,6 +20,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
 @property(nonatomic, strong, nullable) UILabel *statusLabel;
 @property(nonatomic, strong, nullable) UIButton *signInButton;
 @property(nonatomic, strong, nullable) UIButton *serverButton;
+@property(nonatomic, strong, nullable) UIButton *languageButton;
 - (void)ensureViewsCreated;
 - (void)updateContentsForCurrentState;
 - (void)handleSignInButtonTap:(id)sender;
@@ -146,7 +148,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
 
     UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    titleLabel.text = @"Sign in to LINE PLAY";
+    titleLabel.text = RBSignInText(@"title");
     titleLabel.textColor = UIColor.whiteColor;
     titleLabel.font = [UIFont boldSystemFontOfSize:20.0];
     titleLabel.textAlignment = NSTextAlignmentCenter;
@@ -167,7 +169,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                              green:0.40
                                               blue:0.95
                                              alpha:1.0];
-    [button setTitle:@"Sign in with Discord" forState:UIControlStateNormal];
+    [button setTitle:RBSignInText(@"discord") forState:UIControlStateNormal];
     [button setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
     [button setTitleColor:[UIColor colorWithWhite:1.0 alpha:0.45]
                  forState:UIControlStateDisabled];
@@ -178,6 +180,13 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     [button addTarget:self
                action:@selector(handleSignInButtonTap:)
      forControlEvents:UIControlEventTouchUpInside];
+
+    UIButton *language = [UIButton buttonWithType:UIButtonTypeSystem];
+    language.translatesAutoresizingMaskIntoConstraints = NO;
+    [language setTitleColor:[UIColor colorWithWhite:0.80 alpha:1.0] forState:UIControlStateNormal];
+    language.titleLabel.font = [UIFont systemFontOfSize:13.0];
+    language.accessibilityIdentifier = @"raspberry.auth.signin.language";
+    [language addTarget:self action:@selector(handleLanguageButtonTap:) forControlEvents:UIControlEventTouchUpInside];
 
     UIButton *server = [UIButton buttonWithType:UIButtonTypeSystem];
     server.translatesAutoresizingMaskIntoConstraints = NO;
@@ -192,6 +201,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     [card addSubview:statusLabel];
     [card addSubview:button];
     [card addSubview:server];
+    [card addSubview:language];
     [overlay addSubview:card];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -231,8 +241,12 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
         [server.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20.0],
         [card.trailingAnchor constraintEqualToAnchor:server.trailingAnchor constant:20.0],
         [server.heightAnchor constraintGreaterThanOrEqualToConstant:30.0],
-        [card.bottomAnchor constraintEqualToAnchor:server.bottomAnchor
-                                          constant:16.0],
+
+        [language.topAnchor constraintEqualToAnchor:server.bottomAnchor constant:2.0],
+        [language.centerXAnchor constraintEqualToAnchor:card.centerXAnchor],
+        [language.heightAnchor constraintGreaterThanOrEqualToConstant:30.0],
+        [card.bottomAnchor constraintEqualToAnchor:language.bottomAnchor
+                                          constant:12.0],
     ]];
 
     _overlayView = overlay;
@@ -241,28 +255,31 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     _statusLabel = statusLabel;
     _signInButton = button;
     _serverButton = server;
+    _languageButton = language;
 }
 
 - (void)updateContentsForCurrentState {
     if (_overlayView == nil) {
         return;
     }
+    _titleLabel.text = RBSignInText(@"title");
+    [_signInButton setTitle:RBSignInText(@"discord") forState:UIControlStateNormal];
     RBAuthSignInGateState state = _sessionController.state;
     switch (state) {
     case RBAuthSignInGateStateSignInRequired:
         _statusLabel.text =
-            @"Sign in with Discord to connect to this server.";
+            RBSignInText(@"status.required");
         break;
     case RBAuthSignInGateStateAttemptInProgress:
         switch (_sessionController.lastFlowStatus) {
         case RBAuthFlowStatusWaitingForOwningApplicationForeground:
-            _statusLabel.text = @"Finishing browser handoff...";
+            _statusLabel.text = RBSignInText(@"status.handoff");
             break;
         case RBAuthFlowStatusExchangeInProgress:
-            _statusLabel.text = @"Exchanging sign-in ticket...";
+            _statusLabel.text = RBSignInText(@"status.exchanging");
             break;
         default:
-            _statusLabel.text = @"Completing Discord sign-in...";
+            _statusLabel.text = RBSignInText(@"status.completing");
             break;
         }
         break;
@@ -270,32 +287,32 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
         switch (_sessionController.lastFlowStatus) {
         case RBAuthFlowStatusCancelled:
             _statusLabel.text =
-                @"Sign-in was cancelled. Tap below to try again.";
+                RBSignInText(@"status.cancelled");
             break;
         case RBAuthFlowStatusExpired:
             _statusLabel.text =
-                @"Sign-in ticket expired before exchange. Tap below to try again.";
+                RBSignInText(@"status.expired");
             break;
         case RBAuthFlowStatusForegroundLost:
             _statusLabel.text =
-                @"Sign-in paused because window lost foreground. Tap below to try again.";
+                RBSignInText(@"status.foreground");
             break;
         case RBAuthFlowStatusExchangeTimedOut:
             _statusLabel.text =
-                @"Sign-in exchange timed out. Tap below to try again.";
+                RBSignInText(@"status.timeout");
             break;
         case RBAuthFlowStatusCommitFailed:
             _statusLabel.text =
-                @"Sign-in credential save failed. Tap below to try again.";
+                RBSignInText(@"status.savefailed");
             break;
         default:
             _statusLabel.text =
-                @"Sign-in could not be completed. Tap below to try again.";
+                RBSignInText(@"status.failed");
             break;
         }
         break;
     case RBAuthSignInGateStateAuthorized:
-        _statusLabel.text = @"Signed in.";
+        _statusLabel.text = RBSignInText(@"status.signedin");
         break;
     }
 
@@ -304,7 +321,11 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     _signInButton.alpha = canStart ? 1.0 : 0.6;
     _serverButton.enabled = canStart;
     NSString *host = [RBServerList currentHost] ?: @"?";
-    [_serverButton setTitle:[NSString stringWithFormat:@"Server: %@  \u25BE", host] forState:UIControlStateNormal];
+    [_serverButton setTitle:[RBSignInTextWith(@"server.row", host) stringByAppendingString:@"  \u25BE"]
+                   forState:UIControlStateNormal];
+    _languageButton.enabled = canStart;
+    [_languageButton setTitle:[NSString stringWithFormat:@"\U0001F310 %@  \u25BE", RBSignInLanguageName(RBSignInLanguage())]
+                     forState:UIControlStateNormal];
 }
 
 - (void)handleSignInButtonTap:(id)sender {
@@ -327,10 +348,10 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
         return;
     }
     UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:@"Server changed"
-                         message:[NSString stringWithFormat:@"LINE PLAY will close. Open it again to connect to %@.", host]
+        alertControllerWithTitle:RBSignInText(@"server.changed.title")
+                         message:RBSignInTextWith(@"server.changed.message", host)
                   preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK"
+    [alert addAction:[UIAlertAction actionWithTitle:RBSignInText(@"ok")
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
                                                 (void)action;
@@ -341,7 +362,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
 
 // The host and ports fields of the add and edit alerts.
 - (void)addServerFieldsToAlert:(UIAlertController *)alert host:(NSString *)host ports:(NSString *)ports {
-    NSArray<NSString *> *placeholders = @[ @"play.example.com", @"Ports (optional)" ];
+    NSArray<NSString *> *placeholders = @[ @"play.example.com", RBSignInText(@"server.ports") ];
     NSArray<NSString *> *texts = @[ host, ports ];
     for (NSUInteger i = 0; i < placeholders.count; i++) {
         [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
@@ -360,14 +381,14 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
         return;
     }
     UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:@"Edit server"
-                         message:@"Host name or IPv4 address. Ports only when the server moved them, e.g. 443=8443,80=8080."
+        alertControllerWithTitle:RBSignInText(@"server.edit.title")
+                         message:RBSignInText(@"server.help")
                   preferredStyle:UIAlertControllerStyleAlert];
     [self addServerFieldsToAlert:alert host:oldHost ports:oldPorts];
     __weak typeof(self) weakSelf = self;
     __weak UIAlertController *weakAlert = alert;
-    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Remove"
+    [alert addAction:[UIAlertAction actionWithTitle:RBSignInText(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:RBSignInText(@"server.remove")
                                               style:UIAlertActionStyleDestructive
                                             handler:^(UIAlertAction *action) {
                                                 (void)action;
@@ -378,7 +399,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                     [weakSelf askRestartForHost:fallback];
                                                 }
                                             }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Save"
+    [alert addAction:[UIAlertAction actionWithTitle:RBSignInText(@"server.save")
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
                                                 (void)action;
@@ -404,7 +425,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     if (presenter == nil) {
         return;
     }
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Edit or remove a server"
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:RBSignInText(@"server.edit.list")
                                                                    message:nil
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
@@ -418,7 +439,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                     [weakSelf showEditServerWithHost:host ports:ports];
                                                 }]];
     }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [sheet addAction:[UIAlertAction actionWithTitle:RBSignInText(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     sheet.popoverPresentationController.sourceView = _serverButton;
     sheet.popoverPresentationController.sourceRect = _serverButton.bounds;
     [presenter presentViewController:sheet animated:YES completion:nil];
@@ -430,14 +451,14 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
         return;
     }
     UIAlertController *alert = [UIAlertController
-        alertControllerWithTitle:@"Add server"
-                         message:@"Host name or IPv4 address. Ports only when the server moved them, e.g. 443=8443,80=8080."
+        alertControllerWithTitle:RBSignInText(@"server.add.title")
+                         message:RBSignInText(@"server.help")
                   preferredStyle:UIAlertControllerStyleAlert];
     [self addServerFieldsToAlert:alert host:@"" ports:@""];
     __weak typeof(self) weakSelf = self;
     __weak UIAlertController *weakAlert = alert;
-    [alert addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"Connect"
+    [alert addAction:[UIAlertAction actionWithTitle:RBSignInText(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:RBSignInText(@"server.connect")
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
                                                 (void)action;
@@ -458,11 +479,39 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     if (presenter == nil) {
         return;
     }
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Not a valid server"
-                                                                   message:@"Check the host name and the ports."
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:RBSignInText(@"server.invalid.title")
+                                                                   message:RBSignInText(@"server.invalid.message")
                                                             preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:RBSignInText(@"ok") style:UIAlertActionStyleDefault handler:nil]];
     [presenter presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)handleLanguageButtonTap:(id)sender {
+    UIViewController *presenter = [self presenter];
+    if (presenter == nil) {
+        return;
+    }
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:RBSignInText(@"language.title")
+                                                                   message:nil
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    __weak typeof(self) weakSelf = self;
+    NSString *current = RBSignInLanguage();
+    for (NSString *code in RBSignInLanguageCodes()) {
+        NSString *name = RBSignInLanguageName(code);
+        NSString *title = [code isEqualToString:current] ? [@"\u2713 " stringByAppendingString:name] : name;
+        [sheet addAction:[UIAlertAction actionWithTitle:title
+                                                  style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *action) {
+                                                    (void)action;
+                                                    RBSignInSetLanguage(code);
+                                                    [weakSelf updateContentsForCurrentState];
+                                                }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:RBSignInText(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    UIView *source = [sender isKindOfClass:UIView.class] ? sender : _languageButton;
+    sheet.popoverPresentationController.sourceView = source;
+    sheet.popoverPresentationController.sourceRect = source.bounds;
+    [presenter presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)handleServerButtonTap:(id)sender {
@@ -471,7 +520,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
         return;
     }
     NSString *current = [RBServerList currentHost];
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Server"
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:RBSignInText(@"server.title")
                                                                    message:nil
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
@@ -514,21 +563,21 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                     [weakSelf askRestartForHost:host];
                                                 }]];
     }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Add server…"
+    [sheet addAction:[UIAlertAction actionWithTitle:RBSignInText(@"server.add.menu")
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) {
                                                 (void)action;
                                                 [weakSelf showAddServer];
                                             }]];
     if ([RBServerList savedServers].count > 0) {
-        [sheet addAction:[UIAlertAction actionWithTitle:@"Edit or remove…"
+        [sheet addAction:[UIAlertAction actionWithTitle:RBSignInText(@"server.edit.menu")
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *action) {
                                                     (void)action;
                                                     [weakSelf showEditServerList];
                                                 }]];
     }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [sheet addAction:[UIAlertAction actionWithTitle:RBSignInText(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     UIView *source = [sender isKindOfClass:UIView.class] ? sender : _serverButton;
     sheet.popoverPresentationController.sourceView = source;
     sheet.popoverPresentationController.sourceRect = source.bounds;

@@ -187,6 +187,16 @@ clang -DRB_SERVER_LIST_TESTING=1 -fblocks -fobjc-arc -Wall -Wextra -Werror \
 "$tmp/server_list_test" ||
     fail 'server-list tests failed'
 
+clang -fblocks -fobjc-arc -Wall -Wextra -Werror \
+    -I"$root/ios" \
+    "$root/ios/RBSignInStrings.m" "$root/ios/sign_in_strings_test.m" \
+    -framework Foundation \
+    -o "$tmp/sign_in_strings_test" ||
+    fail 'compile Foundation sign-in strings tests'
+
+"$tmp/sign_in_strings_test" ||
+    fail 'sign-in strings tests failed'
+
 
 "$tmp/notice_route_client_test" ||
     fail 'notice-route client tests failed'
@@ -260,7 +270,8 @@ if command -v xcrun >/dev/null 2>&1; then
             RBNoticeRouteClient RBNoticeRouteErrorAdapter \
             RBAuthUIKitOwnerConditions RBASWebAuthenticationSessionDriver \
             RBAuthUIKitLifecycleStatusGate RBAuthUIKitLifecycleBinding \
-            RBAuthUIKitSignInOverlay RBAuthCallbackSanitizer RBRaspberryRuntime; do
+            RBAuthUIKitSignInOverlay RBAuthCallbackSanitizer RBServerList RBSignInStrings \
+            RBRaspberryRuntime; do
             xcrun --sdk iphoneos clang -target arm64-apple-ios15.0 \
                 -isysroot "$sdk" -fblocks -fobjc-arc \
                 -Wall -Wextra -Werror \
