@@ -47,11 +47,15 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     return _overlayView != nil && _overlayView.superview != nil;
 }
 
+- (BOOL)wantsOverlay {
+    return _sessionController.requiresSignInOverlay || _showsLaunchCard;
+}
+
 - (BOOL)syncWithForegroundOwner:(UIViewController *)foregroundOwner {
     if (![NSThread isMainThread]) {
         return NO;
     }
-    if (!_sessionController.requiresSignInOverlay) {
+    if (!self.wantsOverlay) {
         [self detachOverlay];
         return YES;
     }
@@ -84,6 +88,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
         return RBAuthFlowStatusMainThreadRequired;
     }
     if (!_sessionController.requiresSignInOverlay) {
+        _showsLaunchCard = NO; // signed in: the main button is Continue
         [self detachOverlay];
         return RBAuthFlowStatusAuthorized;
     }
@@ -106,12 +111,14 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                              if (flowStatus == RBAuthFlowStatusAuthorized ||
                                  !strongSelf->_sessionController
                                       .requiresSignInOverlay) {
+                                 strongSelf->_showsLaunchCard = NO;
                                  [strongSelf detachOverlay];
                                  return;
                              }
                              [strongSelf updateContentsForCurrentState];
                          }];
     if (!_sessionController.requiresSignInOverlay) {
+        _showsLaunchCard = NO;
         [self detachOverlay];
     } else {
         [self updateContentsForCurrentState];
@@ -264,9 +271,10 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     if (_overlayView == nil) {
         return;
     }
-    _titleLabel.text = RBSignInText(@"title");
-    [_signInButton setTitle:RBSignInText(@"discord") forState:UIControlStateNormal];
-    RBAuthSignInGateState state = _sessionController.state;
+    BOOL signedIn = !_sessionController.requiresSignInOverlay; // only on screen as the launch card
+    _titleLabel.text = RBSignInText(signedIn ? @"launch.title" : @"title");
+    [_signInButton setTitle:RBSignInText(signedIn ? @"launch.continue" : @"discord") forState:UIControlStateNormal];
+    RBAuthSignInGateState state = signedIn ? RBAuthSignInGateStateAuthorized : _sessionController.state;
     switch (state) {
     case RBAuthSignInGateStateSignInRequired:
         _statusLabel.text =
@@ -318,7 +326,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
         break;
     }
 
-    BOOL canStart = _sessionController.canStartSignIn;
+    BOOL canStart = _sessionController.canStartSignIn || signedIn;
     _signInButton.enabled = canStart;
     _signInButton.alpha = canStart ? 1.0 : 0.6;
     _serverButton.enabled = canStart;

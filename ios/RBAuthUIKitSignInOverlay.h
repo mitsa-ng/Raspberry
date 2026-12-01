@@ -19,6 +19,11 @@ FOUNDATION_EXPORT NSString *const RBAuthSignInButtonAccessibilityIdentifier;
 
 @property(nonatomic, readonly) RBAuthSignInSessionController *sessionController;
 @property(nonatomic, readonly, getter=isAttached) BOOL attached;
+/// When YES the card also shows while signed in, as a launch card: Continue closes it, and the server and language
+/// rows stay usable, so a signed-in player can switch servers. Continue sets it back to NO.
+@property(nonatomic) BOOL showsLaunchCard;
+/// YES while the overlay should be on screen: sign-in is required, or the launch card is pending.
+@property(nonatomic, readonly) BOOL wantsOverlay;
 
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;

@@ -145,6 +145,8 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *RBSignInTable(void) {
             ],
             @"ok" : @[ @"OK", @"確定", @"OK", @"확인", @"ตกลง" ],
             @"cancel" : @[ @"Cancel", @"取消", @"キャンセル", @"취소", @"ยกเลิก" ],
+            @"launch.title" : @[ @"LINE PLAY", @"LINE PLAY", @"LINE PLAY", @"LINE PLAY", @"LINE PLAY" ],
+            @"launch.continue" : @[ @"Continue", @"繼續", @"続ける", @"계속", @"ดำเนินการต่อ" ],
             @"language.title" : @[ @"Language", @"語言", @"言語", @"언어", @"ภาษา" ],
         };
     });
