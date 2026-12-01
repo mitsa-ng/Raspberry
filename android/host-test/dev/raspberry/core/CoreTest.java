@@ -35,6 +35,8 @@ public final class CoreTest {
         exchangeBody();
         sessionCookie();
         reauthState();
+        serverList();
+        signInText();
         if (fails != 0) {
             System.err.println("FAILED " + fails);
             System.exit(1);
@@ -890,6 +892,141 @@ public final class CoreTest {
             a[i] = c;
         }
         return new String(a);
+    }
+
+    private static String hosts(ServerList list) {
+        StringBuilder b = new StringBuilder();
+        for (String[] s : list.saved()) {
+            b.append(s[0]).append(';');
+        }
+        return b.toString();
+    }
+
+    // A new start of the app: a new object over the same files.
+    private static ServerList start(File dir) {
+        ServerList list = new ServerList(dir);
+        list.start();
+        return list;
+    }
+
+    private static void serverList() {
+        File root = null;
+        try {
+            root = Files.createTempDirectory("raspberry-server-list-").toFile();
+            File dir = new File(root, "raspberry");
+            String ipa = "ipa.example.com";
+            ServerList list = start(dir);
+            check(list.currentHost(ipa).equals(ipa), "servers-first-start");
+            check(list.save("a.example.com", ""), "servers-save-a");
+            check(list.save("b.example.com", "443=8443"), "servers-save-b");
+            check(list.save("c.example.com", ""), "servers-save-c");
+            check(!list.save("d.example.com", "22=2222"), "servers-reject-port");
+            check(ServerList.descriptor("a.example.com", "443=0") == null, "servers-reject-zero");
+            check(new File(dir, ServerList.SAVED).isFile(), "servers-file");
+
+            check(list.choose("a.example.com", ""), "servers-pick-a");
+            list = start(dir);
+            check(list.currentHost(ipa).equals("a.example.com"), "servers-pick-used");
+            check(list.isCurrent("a.example.com", ""), "servers-a-current");
+            list = start(dir);
+            check(list.currentHost(ipa).equals(ipa), "servers-pick-once");
+            list.choose("a.example.com", "");
+            list = start(dir);
+            list.recordSignIn();
+            check(start(dir).currentHost(ipa).equals("a.example.com"), "servers-sign-in-sticks");
+            list = start(dir);
+            list.choose("c.example.com", "");
+            check(start(dir).currentHost(ipa).equals("c.example.com"), "servers-start-c");
+            list = start(dir);
+            check(list.currentHost(ipa).equals("a.example.com"), "servers-back-to-last");
+
+            check(list.replace("b.example.com", "443=8443", " b2.example.com ", ""), "servers-edit-b");
+            check(hosts(list).equals("a.example.com;b2.example.com;c.example.com;"), "servers-edit-in-place");
+            check(!list.replace("b.example.com", "443=8443", "x.example.com", ""), "servers-edit-unsaved");
+            check(!list.replace("c.example.com", "", "c.example.com", "443=0"), "servers-edit-invalid");
+            check(!new File(dir, ServerList.NEXT).exists(), "servers-edit-other-no-pick");
+            check(list.replace("c.example.com", "", "b2.example.com", ""), "servers-edit-into-dup");
+            check(hosts(list).equals("a.example.com;b2.example.com;"), "servers-no-dup");
+
+            check(list.replace("a.example.com", "", "a2.example.com", "80=8080"), "servers-edit-current");
+            check(start(dir).currentHost(ipa).equals("a2.example.com"), "servers-start-follows-edit");
+            list = start(dir);
+            check(list.currentHost(ipa).equals("a2.example.com"), "servers-record-follows-edit");
+
+            list.remove("b2.example.com", "");
+            check(hosts(list).equals("a2.example.com;"), "servers-remove-b2");
+            check(list.fallbackHost(ipa).equals("a2.example.com"), "servers-fallback-last");
+            list.remove("a2.example.com", "80=8080");
+            check(list.saved().isEmpty(), "servers-remove-a2");
+            check(!new File(dir, ServerList.LAST).exists(), "servers-record-removed");
+            check(list.fallbackHost(ipa).equals(ipa), "servers-fallback-built-in");
+
+            String builtIn = ServerList.descriptor(ipa, "");
+            list.choose("a.example.com", "");
+            list = start(dir);
+            list.recordSignIn();
+            list.chooseBuiltIn(builtIn);
+            list = start(dir);
+            check(list.currentHost("x").equals(ipa), "servers-built-in-pick");
+            list.recordSignIn();
+            check(start(dir).currentHost("x").equals(ipa), "servers-built-in-recorded");
+            check(ServerList.quote("a\"b\\c").equals("\"a\\\"b\\\\c\""), "servers-quote");
+        } catch (IOException e) {
+            check(false, "servers-io");
+        } finally {
+            deleteTree(root);
+        }
+    }
+
+    private static void signInText() {
+        File root = null;
+        try {
+            root = Files.createTempDirectory("raspberry-sign-in-text-").toFile();
+            for (String key : SignInText.keys()) {
+                String en = SignInText.forLanguage(key, "en");
+                for (String code : SignInText.CODES) {
+                    String t = SignInText.forLanguage(key, code);
+                    check(t != null && t.length() > 0, "text-" + key + "-" + code);
+                    if (t != null && en != null) {
+                        check(t.split("%s", -1).length == en.split("%s", -1).length, "text-arg-" + key + "-" + code);
+                    }
+                }
+            }
+            check(SignInText.forLocale(Locale.TAIWAN).equals("zh-Hant"), "text-locale-tw");
+            check(SignInText.forLocale(Locale.forLanguageTag("zh-Hant-CN")).equals("zh-Hant"), "text-locale-hant");
+            check(SignInText.forLocale(Locale.SIMPLIFIED_CHINESE).equals("en"), "text-locale-hans");
+            check(SignInText.forLocale(Locale.JAPAN).equals("ja"), "text-locale-ja");
+            check(SignInText.forLocale(new Locale("th", "TH")).equals("th"), "text-locale-th");
+            check(SignInText.forLocale(Locale.GERMANY).equals("en"), "text-locale-other");
+            SignInText text = new SignInText(new File(root, "raspberry"), Locale.JAPAN);
+            check(text.language().equals("ja"), "text-device");
+            check(text.text("server.row", "a.example").equals("サーバー：a.example"), "text-fill");
+            text.setLanguage("ko");
+            check(new SignInText(new File(root, "raspberry"), Locale.JAPAN).language().equals("ko"), "text-saved");
+            text.setLanguage("xx");
+            check(text.language().equals("ko"), "text-unknown-ignored");
+            check(text.text("no.such.key").equals("no.such.key"), "text-unknown-key");
+            SignInText bare = new SignInText(null, Locale.KOREA);
+            bare.setLanguage("ja");
+            check(bare.language().equals("ko"), "text-no-dir");
+        } catch (IOException e) {
+            check(false, "text-io");
+        } finally {
+            deleteTree(root);
+        }
+    }
+
+    private static void deleteTree(File f) {
+        if (f == null) {
+            return;
+        }
+        File[] kids = f.listFiles();
+        if (kids != null) {
+            for (File k : kids) {
+                deleteTree(k);
+            }
+        }
+        f.delete();
     }
 
     private static void check(boolean ok, String name) {

@@ -35,6 +35,12 @@ Once the game is ready, the normal no-session path automatically uses the Discor
 
 The notice-routing upgrade resets only the old notice-list cache and its four list cursors once for an unbound or changed endpoint. Cached notices/read history from that old origin are discarded; sign-in, game-session data and downloaded assets are preserved. Future notices from the same endpoint are not reset on every launch.
 
+## Server list
+
+The sign-in dialog (Android and iOS) has a Server row. The endpoint baked into the APK or IPA is listed first; players can add servers (host plus the same optional port map as `--port`, e.g. `443=8443,80=8080`), edit or remove them, and pick one. A pick is used by the next start only; a sign-in records the server it was made on, and later starts connect there, so a pick that never signs in falls back to the last server the player signed in to. The baked endpoint is used until the first sign-in. The edit list leaves out the server the app is connected to. Switching closes the app, since the native routing is set up once per start. The files live in the app's private storage under `raspberry/` (Android `files/`, iOS `Application Support/`): `servers.json`, `endpoint-next.json`, `endpoint-last.json` and `language.txt`.
+
+The dialog and its server dialogs follow the game's languages (English, Traditional Chinese, Japanese, Korean, Thai); the language row switches them, and until then the device language is used.
+
 ## Commands
 
 `verify --apk <file>` checks size and SHA-256 only. Any other input is refused. The error text is the size and digest, never file bytes.

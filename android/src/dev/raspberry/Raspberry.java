@@ -1,9 +1,11 @@
 package dev.raspberry;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Application;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.DatabaseUtils;
@@ -12,11 +14,14 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Process;
+import android.text.InputType;
 import android.preference.PreferenceManager;
 import android.util.Log;
 import android.net.http.X509TrustManagerExtensions;
 import android.view.View;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import dev.raspberry.core.Attempt;
@@ -30,7 +35,9 @@ import dev.raspberry.core.NoticeRewrite;
 import dev.raspberry.core.PinPolicy;
 import dev.raspberry.core.Pkce;
 import dev.raspberry.core.ReauthState;
+import dev.raspberry.core.ServerList;
 import dev.raspberry.core.SessionCookie;
+import dev.raspberry.core.SignInText;
 import dev.raspberry.core.UuidShape;
 import dev.raspberry.core.WebRewrite;
 import java.io.ByteArrayOutputStream;
@@ -48,8 +55,10 @@ import java.security.KeyStore;
 import java.security.MessageDigest;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocketFactory;
@@ -97,7 +106,17 @@ public final class Raspberry {
     private static TextView statusView;
     private static Button discordBtn;
     private static Button retryBtn;
+    private static TextView titleView;
+    private static Button exitBtn;
+    private static Button serverBtn;
+    private static Button languageBtn;
     private static boolean failed;
+
+    // The player's server list and the dialog language (files under files/raspberry). The list's start() runs once,
+    // when the endpoint is first read; builtIn is the APK's (or the operator override's) descriptor.
+    private static volatile ServerList servers;
+    private static volatile String builtIn;
+    private static SignInText texts;
     private static boolean cancelled;
 
     private Raspberry() {}
@@ -539,7 +558,20 @@ public final class Raspberry {
     }
 
     private static byte[] readEndpoint(Context context) throws Exception {
-        File override = new File(new File(context.getFilesDir(), "raspberry"), "endpoint.json");
+        byte[] stock = readBuiltInEndpoint(context);
+        builtIn = new String(stock, StandardCharsets.UTF_8);
+        ServerList list = new ServerList(raspberryDir(context));
+        servers = list;
+        String chosen = list.start();
+        return chosen != null ? chosen.getBytes(StandardCharsets.UTF_8) : stock;
+    }
+
+    private static File raspberryDir(Context context) {
+        return new File(context.getFilesDir(), "raspberry");
+    }
+
+    private static byte[] readBuiltInEndpoint(Context context) throws Exception {
+        File override = new File(raspberryDir(context), "endpoint.json");
         InputStream in = null;
         try {
             if (override.isFile()) {
@@ -605,8 +637,8 @@ public final class Raspberry {
         int pad = (int) (16 * activity.getResources().getDisplayMetrics().density);
         root.setPadding(pad, pad, pad, pad);
         TextView title = new TextView(activity);
-        title.setText("Discord sign-in");
         root.addView(title);
+        titleView = title;
         if (pin != null) {
             TextView warn = new TextView(activity);
             warn.setText("LAB PIN: this build checks a developer certificate pin. Not a normal build.");
@@ -615,26 +647,39 @@ public final class Raspberry {
         statusView = new TextView(activity);
         statusView.setText(statusText());
         root.addView(statusView);
-        discordBtn = button(activity, "Discord", new View.OnClickListener() {
+        discordBtn = button(activity, new View.OnClickListener() {
             public void onClick(View v) {
                 start(activity);
             }
         });
-        retryBtn = button(activity, "Retry", new View.OnClickListener() {
+        retryBtn = button(activity, new View.OnClickListener() {
             public void onClick(View v) {
                 retry(activity);
             }
         });
-        Button exit = button(activity, "Exit", new View.OnClickListener() {
+        Button exit = button(activity, new View.OnClickListener() {
             public void onClick(View v) {
                 abandon();
                 dismiss();
                 activity.finish();
             }
         });
+        exitBtn = exit;
+        serverBtn = button(activity, new View.OnClickListener() {
+            public void onClick(View v) {
+                showServers(activity);
+            }
+        });
+        languageBtn = button(activity, new View.OnClickListener() {
+            public void onClick(View v) {
+                showLanguages(activity);
+            }
+        });
         root.addView(discordBtn);
         root.addView(retryBtn);
         root.addView(exit);
+        root.addView(serverBtn);
+        root.addView(languageBtn);
         Dialog d = new Dialog(activity);
         d.setCancelable(false);
         d.setCanceledOnTouchOutside(false);
@@ -649,15 +694,26 @@ public final class Raspberry {
         }
     }
 
-    private static Button button(Activity activity, String label, View.OnClickListener click) {
+    private static Button button(Activity activity, View.OnClickListener click) {
         Button b = new Button(activity);
-        b.setText(label);
         b.setOnClickListener(click);
         return b;
     }
 
     private static void bindButtons() {
         boolean live = liveGen != 0 && attempt.live(liveGen, System.nanoTime());
+        if (titleView != null) {
+            titleView.setText(t("android.title"));
+        }
+        if (discordBtn != null) {
+            discordBtn.setText(t("android.discord"));
+            retryBtn.setText(t("android.retry"));
+            exitBtn.setText(t("android.exit"));
+            serverBtn.setText(t("server.row", currentHost()) + "  \u25BE");
+            serverBtn.setEnabled(!live);
+            languageBtn.setText("\uD83C\uDF10 " + SignInText.nameOf(texts().language()) + "  \u25BE");
+            languageBtn.setEnabled(!live);
+        }
         if (discordBtn != null) {
             discordBtn.setEnabled(!live && config != 2);
         }
@@ -671,24 +727,262 @@ public final class Raspberry {
 
     private static String statusText() {
         if (config == 2 || (reauth.isRequired() && !reauth.isCleanupVerified())) {
-            return "Sign-in is unavailable.";
+            return t("android.unavailable");
         }
         if (liveGen != 0 && attempt.live(liveGen, System.nanoTime())) {
             if (attempt.pending(liveGen)) {
-                return "Finishing sign-in.";
+                return t("android.finishing");
             }
             if (attempt.exchanging(liveGen)) {
-                return "Finishing sign-in.";
+                return t("android.finishing");
             }
-            return "Waiting for the browser.";
+            return t("android.browser");
         }
         if (cancelled) {
-            return "Cancelled. Tap Discord to try again.";
+            return t("android.cancelled");
         }
         if (failed) {
-            return "Sign-in failed. Tap Retry.";
+            return t("android.failed");
         }
-        return "Sign in with Discord to continue.";
+        return t("android.continue");
+    }
+
+    private static SignInText texts() {
+        if (texts != null) {
+            return texts;
+        }
+        Context context = app;
+        if (context == null) {
+            return new SignInText(null, Locale.getDefault()); // not kept: the saved choice is not readable yet
+        }
+        texts = new SignInText(raspberryDir(context), Locale.getDefault());
+        return texts;
+    }
+
+    private static String t(String key) {
+        return texts().text(key);
+    }
+
+    private static String t(String key, String value) {
+        return texts().text(key, value);
+    }
+
+    private static String builtInHost() {
+        try {
+            return builtIn != null ? Descriptor.parse(builtIn).host() : "?";
+        } catch (IllegalArgumentException e) {
+            return "?";
+        }
+    }
+
+    private static String currentHost() {
+        ServerList list = servers;
+        return list != null ? list.currentHost(builtInHost()) : builtInHost();
+    }
+
+    private static String label(String[] server) {
+        return server[1].length() > 0 ? server[0] + " (" + server[1] + ")" : server[0];
+    }
+
+    private static boolean usable(Activity activity) {
+        return activity != null && !activity.isFinishing() && !activity.isDestroyed();
+    }
+
+    private static void showLanguages(final Activity activity) {
+        if (!usable(activity)) {
+            return;
+        }
+        String current = texts().language();
+        String[] items = new String[SignInText.CODES.length];
+        for (int i = 0; i < items.length; i++) {
+            items[i] = (SignInText.CODES[i].equals(current) ? "✓ " : "") + SignInText.NAMES[i];
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle(t("language.title"))
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        texts().setLanguage(SignInText.CODES[which]);
+                        bindButtons();
+                    }
+                })
+                .setNegativeButton(t("cancel"), null)
+                .show();
+    }
+
+    private static void showServers(final Activity activity) {
+        final ServerList list = servers;
+        if (!usable(activity) || list == null) {
+            return;
+        }
+        final List<String[]> saved = list.saved();
+        final List<String[]> editable = new ArrayList<String[]>();
+        boolean onSaved = false;
+        for (String[] server : saved) {
+            if (list.isCurrent(server[0], server[1])) {
+                onSaved = true;
+            } else {
+                editable.add(server);
+            }
+        }
+        final String stockHost = builtInHost();
+        final boolean onBuiltIn = !onSaved && stockHost.equals(currentHost());
+        final List<String> items = new ArrayList<String>();
+        items.add((onBuiltIn ? "✓ " : "") + stockHost);
+        for (String[] server : saved) {
+            items.add((list.isCurrent(server[0], server[1]) ? "✓ " : "") + label(server));
+        }
+        items.add(t("server.add.menu"));
+        if (!editable.isEmpty()) {
+            items.add(t("server.edit.menu"));
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle(t("server.title"))
+                .setItems(items.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        if (which == 0) {
+                            if (!onBuiltIn) {
+                                list.chooseBuiltIn(builtIn);
+                                askRestart(activity, stockHost);
+                            }
+                        } else if (which <= saved.size()) {
+                            String[] server = saved.get(which - 1);
+                            if (list.isCurrent(server[0], server[1])) {
+                                return;
+                            }
+                            if (!list.choose(server[0], server[1])) {
+                                showInvalid(activity);
+                                return;
+                            }
+                            askRestart(activity, server[0]);
+                        } else if (which == saved.size() + 1) {
+                            showServerForm(activity, null);
+                        } else {
+                            showEditList(activity, editable);
+                        }
+                    }
+                })
+                .setNegativeButton(t("cancel"), null)
+                .show();
+    }
+
+    // The saved servers except the one this run is connected to.
+    private static void showEditList(final Activity activity, final List<String[]> editable) {
+        if (!usable(activity)) {
+            return;
+        }
+        String[] items = new String[editable.size()];
+        for (int i = 0; i < items.length; i++) {
+            items[i] = label(editable.get(i));
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle(t("server.edit.list"))
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        showServerForm(activity, editable.get(which));
+                    }
+                })
+                .setNegativeButton(t("cancel"), null)
+                .show();
+    }
+
+    private static EditText field(Activity activity, String hint, String value) {
+        EditText e = new EditText(activity);
+        e.setHint(hint);
+        e.setText(value);
+        e.setSingleLine(true);
+        // A host is ASCII: a URI keyboard, no suggestions.
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        return e;
+    }
+
+    /** Add (old == null) or edit a saved server. */
+    private static void showServerForm(final Activity activity, final String[] old) {
+        final ServerList list = servers;
+        if (!usable(activity) || list == null) {
+            return;
+        }
+        LinearLayout form = new LinearLayout(activity);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (16 * activity.getResources().getDisplayMetrics().density);
+        form.setPadding(pad, 0, pad, 0);
+        final EditText host = field(activity, "play.example.com", old != null ? old[0] : "");
+        final EditText ports = field(activity, t("server.ports"), old != null ? old[1] : "");
+        form.addView(host);
+        form.addView(ports);
+        AlertDialog.Builder b = new AlertDialog.Builder(activity)
+                .setTitle(t(old == null ? "server.add.title" : "server.edit.title"))
+                .setMessage(t("server.help"))
+                .setView(form)
+                .setNegativeButton(t("cancel"), null)
+                .setPositiveButton(t(old == null ? "server.connect" : "server.save"),
+                        new DialogInterface.OnClickListener() {
+                            public void onClick(DialogInterface d, int which) {
+                                String h = host.getText().toString().trim();
+                                String p = ports.getText().toString().trim();
+                                if (old == null) {
+                                    if (!list.save(h, p) || !list.choose(h, p)) {
+                                        showInvalid(activity);
+                                        return;
+                                    }
+                                    askRestart(activity, h);
+                                    return;
+                                }
+                                boolean wasCurrent = list.isCurrent(old[0], old[1]);
+                                if (!list.replace(old[0], old[1], h, p)) {
+                                    showInvalid(activity);
+                                    return;
+                                }
+                                if (wasCurrent) {
+                                    askRestart(activity, h);
+                                }
+                            }
+                        });
+        if (old != null) {
+            b.setNeutralButton(t("server.remove"), new DialogInterface.OnClickListener() {
+                public void onClick(DialogInterface d, int which) {
+                    boolean wasCurrent = list.isCurrent(old[0], old[1]);
+                    list.remove(old[0], old[1]);
+                    if (wasCurrent) {
+                        askRestart(activity, list.fallbackHost(builtInHost()));
+                    }
+                }
+            });
+        }
+        b.show();
+    }
+
+    private static void showInvalid(Activity activity) {
+        if (!usable(activity)) {
+            return;
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle(t("server.invalid.title"))
+                .setMessage(t("server.invalid.message"))
+                .setPositiveButton(t("ok"), null)
+                .show();
+    }
+
+    /** The native routing is set up once per process, so a switch ends the process. */
+    private static void askRestart(final Activity activity, String host) {
+        if (!usable(activity)) {
+            return;
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle(t("server.changed.title"))
+                .setMessage(t("server.changed.message", host))
+                .setCancelable(false)
+                .setPositiveButton(t("ok"), new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        abandon();
+                        dismiss();
+                        activity.finishAffinity();
+                        // Kill, not System.exit: exit would run the game's native static destructors while its
+                        // threads still run (the iOS build crashed that way). The server files are already written.
+                        Process.killProcess(Process.myPid());
+                    }
+                })
+                .show();
     }
 
     private static void start(Activity activity) {
@@ -697,13 +991,13 @@ public final class Raspberry {
         }
         cancelled = false;
         if (!ensureConfig(activity.getApplicationContext()) || endpoint == null) {
-            setStatus("Sign-in is unavailable.");
+            setStatus(t("android.unavailable"));
             return;
         }
         if (!ensureCleanupForAuth(activity.getApplicationContext())) {
             failed = true;
             bindButtons();
-            setStatus("Sign-in is unavailable.");
+            setStatus(t("android.unavailable"));
             return;
         }
         long resetEpoch = reauth.currentEpoch();
@@ -715,13 +1009,13 @@ public final class Raspberry {
             String url = AuthUrl.start(endpoint, p.challenge, AuthUrl.RETURN, state);
             if (url == null) {
                 failed = true;
-                setStatus("Sign-in failed. Tap Retry.");
+                setStatus(t("android.failed"));
                 return;
             }
             gen = attempt.begin(state, System.nanoTime());
             if (gen == 0) {
                 failed = true;
-                setStatus("Sign-in failed. Tap Retry.");
+                setStatus(t("android.failed"));
                 return;
             }
             proof = p;
@@ -731,12 +1025,12 @@ public final class Raspberry {
             openBrowser(activity, Uri.parse(url));
             armed = true;
             failed = false;
-            setStatus("Waiting for the browser.");
+            setStatus(t("android.browser"));
             bindButtons();
         } catch (Exception e) {
             logFailure("browser-start", e);
             failed = true;
-            setStatus("Sign-in failed. Tap Retry.");
+            setStatus(t("android.failed"));
         } finally {
             if (!armed) {
                 if (gen != 0) {
@@ -821,7 +1115,7 @@ public final class Raspberry {
             liveGen = 0;
             attemptActivity = null;
             attemptResetEpoch = 0;
-            setStatus("Sign-in failed. Tap Retry.");
+            setStatus(t("android.failed"));
             bindButtons();
             return;
         }
@@ -833,12 +1127,12 @@ public final class Raspberry {
         final Attempt.Exchange exchange = attempt.claimExchange(gen, now, foreground);
         if (exchange == null) {
             if (attempt.pending(gen)) {
-                setStatus("Finishing sign-in.");
+                setStatus(t("android.finishing"));
                 bindButtons();
             }
             return;
         }
-        setStatus("Finishing sign-in.");
+        setStatus(t("android.finishing"));
         bindButtons();
         try {
             Thread thread = new Thread(new Runnable() {
@@ -899,6 +1193,10 @@ public final class Raspberry {
                     liveGen = 0;
                     attemptActivity = null;
                     attemptResetEpoch = 0;
+                    ServerList list = servers;
+                    if (list != null) {
+                        list.recordSignIn();
+                    }
                     if (app == null || deviceUuid(app).length() == 0) {
                         failed = true;
                         bindButtons();
@@ -1181,7 +1479,7 @@ public final class Raspberry {
                 liveGen = 0;
                 attemptActivity = null;
                 attemptResetEpoch = 0;
-                setStatus("Sign-in failed. Tap Retry.");
+                setStatus(t("android.failed"));
                 bindButtons();
             }
         });
@@ -1230,6 +1528,10 @@ public final class Raspberry {
         statusView = null;
         discordBtn = null;
         retryBtn = null;
+        titleView = null;
+        exitBtn = null;
+        serverBtn = null;
+        languageBtn = null;
         if (d != null) {
             try {
                 d.dismiss();
