@@ -32,3 +32,9 @@ window 0x1ceee3c 20030034
 window 0x1ceef00 f35341a9f55b42a9fd7bc3a8
 edit 0x1ceef0c 97e8fe17 70f2fe17 no-cookie non-COPPA SetEndLoading tail to createGuestAccount (popup tag 13)
 edit 0x2f98021 00 f8 state-6 jump-table byte
+
+# Square map-load timeout: NaLogicWorldMap::Update (0x18d7778) gives up a still-loading Square map after 5.0 s and shows
+# "Square map file not found." (string 9117). FMOV S1,#5.0 -> #30.0; a pack that cannot load still fails at once.
+window 0x18d7808 60f24239e000003460ba40bd
+edit 0x18d7814 0190221e 01d0271e Square map-load timeout FMOV S1 5.0 to 30.0
+window 0x18d7818 0029201e1020211e60ba00bd8c01005460a20691d1ffff97e80f40fd60620591f30b40f9fd7bc2a8100ffe17f30b40f9e80f40fdfd7bc2a8c0035fd6e00313aa010080527ff202390544fe97
