@@ -74,6 +74,9 @@ public final class SignInText {
                 "LINE PLAY가 종료됩니다. 다시 열면 %s에 연결됩니다.", "LINE PLAY จะปิดลง เปิดอีกครั้งเพื่อเชื่อมต่อกับ %s");
         put("ok", "OK", "確定", "OK", "확인", "ตกลง");
         put("cancel", "Cancel", "取消", "キャンセル", "취소", "ยกเลิก");
+        put("launch.title", "LINE PLAY", "LINE PLAY", "LINE PLAY", "LINE PLAY", "LINE PLAY");
+        put("launch.continue", "Continue", "繼續", "続ける", "계속", "ดำเนินการต่อ");
+        put("status.signedin", "Signed in.", "已登入。", "サインインしました。", "로그인되었습니다.", "ลงชื่อเข้าใช้แล้ว");
         put("language.title", "Language", "語言", "言語", "언어", "ภาษา");
     }
 

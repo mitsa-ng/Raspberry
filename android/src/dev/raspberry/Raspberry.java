@@ -117,6 +117,10 @@ public final class Raspberry {
     private static volatile ServerList servers;
     private static volatile String builtIn;
     private static SignInText texts;
+    // Once per process the dialog also opens for a signed-in player (Continue), so the server and language rows are
+    // reachable without signing out. launchCard: the dialog on screen is that card.
+    private static boolean launchCardPending = true;
+    private static boolean launchCard;
     private static boolean cancelled;
 
     private Raspberry() {}
@@ -183,8 +187,25 @@ public final class Raspberry {
             maybeStartExchange(liveGen);
         }
         if (!reauth.isRequired() && deviceUuid(activity).length() > 0) {
-            dismiss();
-            return true;
+            if (!launchCardPending) {
+                if (launchCard) {
+                    dismiss();
+                }
+                return true;
+            }
+            boolean showingCard = launchCard && dialog != null && dialogActivity == activity && dialog.isShowing();
+            if (!showingCard && !activity.hasWindowFocus()) {
+                return false;
+            }
+            if (!showingCard) {
+                dismiss();
+                launchCard = true;
+                show(activity);
+            }
+            return false;
+        }
+        if (launchCard) {
+            dismiss(); // signed out meanwhile: the sign-in dialog replaces the card
         }
         ensureConfig(activity.getApplicationContext());
         boolean showing = dialog != null && dialogActivity == activity && dialog.isShowing();
@@ -631,7 +652,9 @@ public final class Raspberry {
             bindButtons();
             return;
         }
+        boolean card = launchCard && !reauth.isRequired(); // dismiss() clears it
         dismiss();
+        launchCard = card;
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
         int pad = (int) (16 * activity.getResources().getDisplayMetrics().density);
@@ -649,6 +672,11 @@ public final class Raspberry {
         root.addView(statusView);
         discordBtn = button(activity, new View.OnClickListener() {
             public void onClick(View v) {
+                if (launchCard) {
+                    launchCardPending = false; // beforeNative lets the game start on its next poll
+                    dismiss();
+                    return;
+                }
                 start(activity);
             }
         });
@@ -703,10 +731,11 @@ public final class Raspberry {
     private static void bindButtons() {
         boolean live = liveGen != 0 && attempt.live(liveGen, System.nanoTime());
         if (titleView != null) {
-            titleView.setText(t("android.title"));
+            titleView.setText(t(launchCard ? "launch.title" : "android.title"));
         }
         if (discordBtn != null) {
-            discordBtn.setText(t("android.discord"));
+            discordBtn.setText(t(launchCard ? "launch.continue" : "android.discord"));
+            retryBtn.setVisibility(launchCard ? View.GONE : View.VISIBLE);
             retryBtn.setText(t("android.retry"));
             exitBtn.setText(t("android.exit"));
             serverBtn.setText(t("server.row", currentHost()) + "  \u25BE");
@@ -715,7 +744,7 @@ public final class Raspberry {
             languageBtn.setEnabled(!live);
         }
         if (discordBtn != null) {
-            discordBtn.setEnabled(!live && config != 2);
+            discordBtn.setEnabled(launchCard || (!live && config != 2));
         }
         if (retryBtn != null) {
             retryBtn.setEnabled(live || failed);
@@ -726,6 +755,9 @@ public final class Raspberry {
     }
 
     private static String statusText() {
+        if (launchCard) {
+            return t("status.signedin");
+        }
         if (config == 2 || (reauth.isRequired() && !reauth.isCleanupVerified())) {
             return t("android.unavailable");
         }
@@ -1528,6 +1560,7 @@ public final class Raspberry {
         statusView = null;
         discordBtn = null;
         retryBtn = null;
+        launchCard = false;
         titleView = null;
         exitBtn = null;
         serverBtn = null;
