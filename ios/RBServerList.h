@@ -5,7 +5,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-/// The player's server list. Players add servers (kept in NSUserDefaults) and pick one; the pick is used by the next
+/// The player's server list. Players add servers (Application Support/raspberry/servers.json) and pick one; the pick is used by the next
 /// start only (Application Support/raspberry/endpoint-next.json). A sign-in records the server it was made on
 /// (endpoint-last.json), and later starts connect there. The IPA's raspberry/endpoint.json is used only until the
 /// first sign-in. The socket routing is set up once, at start, so a switch asks for a restart.
@@ -61,10 +61,8 @@ NS_ASSUME_NONNULL_BEGIN
 @end
 
 #if RB_SERVER_LIST_TESTING
-/// Host tests: keep the list and the files in the given places, and forget this run's start descriptor.
-FOUNDATION_EXPORT void RBServerListSetTestingStorage(NSUserDefaults *defaults,
-                                                     NSURL *directory,
-                                                     NSURL *_Nullable builtInURL);
+/// Host tests: keep the files in the given directory, and forget this run's start descriptor.
+FOUNDATION_EXPORT void RBServerListSetTestingStorage(NSURL *directory, NSURL *_Nullable builtInURL);
 #endif
 
 NS_ASSUME_NONNULL_END

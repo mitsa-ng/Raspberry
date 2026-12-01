@@ -2,7 +2,7 @@
 
 #import "RBEndpoint.h"
 
-static NSString *const RBServerListDefaultsKey = @"org.raspberry.servers";
+static NSString *const RBServerListSavedName = @"servers.json";
 static NSString *const RBServerListNextName = @"endpoint-next.json";
 static NSString *const RBServerListLastName = @"endpoint-last.json";
 
@@ -10,26 +10,15 @@ static NSString *const RBServerListLastName = @"endpoint-last.json";
 static NSData *RBServerListRunning;
 
 #if RB_SERVER_LIST_TESTING
-static NSUserDefaults *RBServerListTestingDefaults;
 static NSURL *RBServerListTestingDirectory;
 static NSURL *RBServerListTestingBuiltInURL;
 
-void RBServerListSetTestingStorage(NSUserDefaults *defaults, NSURL *directory, NSURL *_Nullable builtInURL) {
-    RBServerListTestingDefaults = defaults;
+void RBServerListSetTestingStorage(NSURL *directory, NSURL *_Nullable builtInURL) {
     RBServerListTestingDirectory = directory;
     RBServerListTestingBuiltInURL = builtInURL;
     RBServerListRunning = nil;
 }
 #endif
-
-static NSUserDefaults *RBServerListDefaults(void) {
-#if RB_SERVER_LIST_TESTING
-    if (RBServerListTestingDefaults != nil) {
-        return RBServerListTestingDefaults;
-    }
-#endif
-    return NSUserDefaults.standardUserDefaults;
-}
 
 static NSURL *_Nullable RBServerListFileURL(NSString *name) {
     NSURL *directory = nil;
@@ -81,6 +70,14 @@ static void RBServerListDelete(NSString *name) {
     }
 }
 
+// The list is a file, not NSUserDefaults: a server switch exits right after saving, before defaults reach disk.
+static void RBServerListWriteSaved(NSArray *list) {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:list options:0 error:nil];
+    if (data != nil) {
+        RBServerListWrite(RBServerListSavedName, data);
+    }
+}
+
 static NSString *RBServerListTrim(NSString *value) {
     return [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 }
@@ -88,7 +85,11 @@ static NSString *RBServerListTrim(NSString *value) {
 @implementation RBServerList
 
 + (NSArray<NSDictionary<NSString *, NSString *> *> *)savedServers {
-    NSArray *raw = [RBServerListDefaults() arrayForKey:RBServerListDefaultsKey];
+    NSData *data = [NSData dataWithContentsOfURL:RBServerListFileURL(RBServerListSavedName)];
+    id raw = data != nil ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    if (![raw isKindOfClass:NSArray.class]) {
+        return @[];
+    }
     NSMutableArray *out = [NSMutableArray array];
     for (id item in raw) {
         if (![item isKindOfClass:NSDictionary.class]) {
@@ -142,7 +143,7 @@ static NSString *RBServerListTrim(NSString *value) {
     NSMutableArray *list = [[self savedServers] mutableCopy];
     [list removeObject:entry];
     [list addObject:entry];
-    [RBServerListDefaults() setObject:list forKey:RBServerListDefaultsKey];
+    RBServerListWriteSaved(list);
     return YES;
 }
 
@@ -167,7 +168,7 @@ static NSString *RBServerListTrim(NSString *value) {
             [list removeObjectAtIndex:i];
         }
     }
-    [RBServerListDefaults() setObject:list forKey:RBServerListDefaultsKey];
+    RBServerListWriteSaved(list);
     if (oldData == nil) {
         return YES;
     }
@@ -192,7 +193,7 @@ static NSString *RBServerListTrim(NSString *value) {
     }
     NSMutableArray *list = [[self savedServers] mutableCopy];
     [list removeObject:@{@"host" : host, @"ports" : ports}];
-    [RBServerListDefaults() setObject:list forKey:RBServerListDefaultsKey];
+    RBServerListWriteSaved(list);
 }
 
 + (BOOL)chooseServerWithHost:(NSString *)host ports:(NSString *)ports {
