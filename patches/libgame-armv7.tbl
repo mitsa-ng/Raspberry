@@ -33,3 +33,9 @@ window 0x127a926 20460121bd46bde8b040
 edit 0x127a930 e9f792bc eaf74cbe no-cookie non-COPPA SetEndLoading tail to createGuestAccount (popup tag 13)
 window 0x13dc500 40f23933
 edit 0x13dc502 39 19 state-6 MOVW imm8
+
+# Square map-load timeout: NaLogicWorldMap::Update (0x10b5564, Thumb-2) gives up a still-loading Square map after 5.0 s
+# and shows "Square map file not found." (string 9117). VMOV.F32 S15,#5.0 -> #30.0.
+window 0x10b55be 94f8843093b1d4ed207a38ee278a
+edit 0x10b55cc f1ee047a f3ee0e7a Square map-load timeout VMOV.F32 S15 5.0 to 30.0
+window 0x10b55d0 84ed208ab4eee78af1ee10fa05dd0021204684f88410dff73dfe

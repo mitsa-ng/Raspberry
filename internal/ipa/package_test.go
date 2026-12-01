@@ -747,10 +747,15 @@ func TestValidateMainWriteWindowsForFullPatch(t *testing.T) {
 		0x1ac1904,
 		0x1ac1928,
 		0x1438000,
+		0xe32fbc,
 	}
 	for _, off := range approvedOffsets {
 		if off == 0x1438000 {
 			binary.LittleEndian.PutUint32(patched[off:], curlSNIGatePatchedWord)
+			continue
+		}
+		if off == 0xe32fbc {
+			binary.LittleEndian.PutUint32(patched[off:], mapLoadTimeoutPatchedWord)
 			continue
 		}
 		if off == 0x53af68 {
