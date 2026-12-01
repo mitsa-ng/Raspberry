@@ -62,6 +62,11 @@ public final class SignInText {
                 "호스트 이름 또는 IPv4 주소. 포트는 서버가 바꾼 경우에만 입력하세요(예: 443=8443,80=8080).",
                 "ชื่อโฮสต์หรือที่อยู่ IPv4 ใส่พอร์ตเฉพาะเมื่อเซิร์ฟเวอร์เปลี่ยนพอร์ต เช่น 443=8443,80=8080");
         put("server.ports", "Ports (optional)", "連接埠（選填）", "ポート（任意）", "포트(선택)", "พอร์ต (ไม่บังคับ)");
+        put("server.name", "Name (optional)", "名稱（選填）", "名前（任意）", "이름(선택)", "ชื่อ (ไม่บังคับ)");
+        put("server.name.festivity", "Festivity official server", "Festivity官方伺服器", "Festivity公式サーバー",
+                "Festivity 공식 서버", "เซิร์ฟเวอร์ทางการ Festivity");
+        put("server.name.naot", "Naot test server", "Naot測試伺服器", "Naotテストサーバー", "Naot 테스트 서버",
+                "เซิร์ฟเวอร์ทดสอบ Naot");
         put("server.connect", "Connect", "連線", "接続", "연결", "เชื่อมต่อ");
         put("server.save", "Save", "儲存", "保存", "저장", "บันทึก");
         put("server.remove", "Remove", "移除", "削除", "삭제", "ลบ");

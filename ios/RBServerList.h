@@ -11,7 +11,8 @@ NS_ASSUME_NONNULL_BEGIN
 /// first sign-in. The socket routing is set up once, at start, so a switch asks for a restart.
 @interface RBServerList : NSObject
 
-/// The saved servers, in order: dictionaries with "host" and "ports" (a port map such as "443=8443,80=8080", or "").
+/// The saved servers, in order: dictionaries with "host", "ports" (a port map such as "443=8443,80=8080", or "") and
+/// "name" (the player's name for it, or "").
 + (NSArray<NSDictionary<NSString *, NSString *> *> *)savedServers;
 
 /// The descriptor JSON for host and an optional port map ("<client>=<server>,…", client ports 80, 443, 10000, 10123;
@@ -19,7 +20,7 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable NSData *)descriptorForHost:(NSString *)host ports:(NSString *)ports;
 
 /// Adds (or moves to the end) a server after checking it builds a valid endpoint. Returns NO for an invalid one.
-+ (BOOL)saveServerWithHost:(NSString *)host ports:(NSString *)ports;
++ (BOOL)saveServerWithHost:(NSString *)host ports:(NSString *)ports name:(NSString *)name;
 
 /// Replaces the saved server oldHost/oldPorts with host/ports, in the same place. Returns NO when the new one is
 /// invalid or the old one is not saved. When the old one is the current server, the next start uses the new one; when
@@ -27,7 +28,8 @@ NS_ASSUME_NONNULL_BEGIN
 + (BOOL)replaceServerWithHost:(NSString *)oldHost
                         ports:(NSString *)oldPorts
                      withHost:(NSString *)host
-                        ports:(NSString *)ports;
+                        ports:(NSString *)ports
+                         name:(NSString *)name;
 
 /// Removes a saved server, with any pick or sign-in record of it, so the next start uses the last signed-in server
 /// that is left (or the IPA's).
@@ -52,8 +54,17 @@ NS_ASSUME_NONNULL_BEGIN
 /// The host this run is connected to.
 + (nullable NSString *)currentHost;
 
+/// The player's name for the saved server this run is connected to, or nil.
++ (nullable NSString *)currentName;
+
+/// naot-client: the RBSignInText key of the default name of a known host (the Festivity and Naot servers), or nil.
++ (nullable NSString *)defaultNameKeyForHost:(nullable NSString *)host;
+
 /// The host the next start connects to when nothing is picked: the last signed-in server's, else the IPA's.
 + (nullable NSString *)fallbackHost;
+
+/// The player's name for the last signed-in server, or nil.
++ (nullable NSString *)fallbackName;
 
 /// naot-client: YES when the IPA's raspberry/guest-hosts.json (a JSON array of hosts) lists the current host: only
 /// those Cherry servers have guest sign-in.

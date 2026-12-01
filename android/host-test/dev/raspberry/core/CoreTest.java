@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -909,6 +910,11 @@ public final class CoreTest {
         return list;
     }
 
+    private static String[] last(ServerList list) {
+        List<String[]> saved = list.saved();
+        return saved.get(saved.size() - 1);
+    }
+
     private static void serverList() {
         File root = null;
         try {
@@ -917,10 +923,10 @@ public final class CoreTest {
             String ipa = "ipa.example.com";
             ServerList list = start(dir);
             check(list.currentHost(ipa).equals(ipa), "servers-first-start");
-            check(list.save("a.example.com", ""), "servers-save-a");
-            check(list.save("b.example.com", "443=8443"), "servers-save-b");
-            check(list.save("c.example.com", ""), "servers-save-c");
-            check(!list.save("d.example.com", "22=2222"), "servers-reject-port");
+            check(list.save("a.example.com", "", ""), "servers-save-a");
+            check(list.save("b.example.com", "443=8443", ""), "servers-save-b");
+            check(list.save("c.example.com", "", ""), "servers-save-c");
+            check(!list.save("d.example.com", "22=2222", ""), "servers-reject-port");
             check(ServerList.descriptor("a.example.com", "443=0") == null, "servers-reject-zero");
             check(new File(dir, ServerList.SAVED).isFile(), "servers-file");
 
@@ -940,15 +946,15 @@ public final class CoreTest {
             list = start(dir);
             check(list.currentHost(ipa).equals("a.example.com"), "servers-back-to-last");
 
-            check(list.replace("b.example.com", "443=8443", " b2.example.com ", ""), "servers-edit-b");
+            check(list.replace("b.example.com", "443=8443", " b2.example.com ", "", ""), "servers-edit-b");
             check(hosts(list).equals("a.example.com;b2.example.com;c.example.com;"), "servers-edit-in-place");
-            check(!list.replace("b.example.com", "443=8443", "x.example.com", ""), "servers-edit-unsaved");
-            check(!list.replace("c.example.com", "", "c.example.com", "443=0"), "servers-edit-invalid");
+            check(!list.replace("b.example.com", "443=8443", "x.example.com", "", ""), "servers-edit-unsaved");
+            check(!list.replace("c.example.com", "", "c.example.com", "443=0", ""), "servers-edit-invalid");
             check(!new File(dir, ServerList.NEXT).exists(), "servers-edit-other-no-pick");
-            check(list.replace("c.example.com", "", "b2.example.com", ""), "servers-edit-into-dup");
+            check(list.replace("c.example.com", "", "b2.example.com", "", ""), "servers-edit-into-dup");
             check(hosts(list).equals("a.example.com;b2.example.com;"), "servers-no-dup");
 
-            check(list.replace("a.example.com", "", "a2.example.com", "80=8080"), "servers-edit-current");
+            check(list.replace("a.example.com", "", "a2.example.com", "80=8080", ""), "servers-edit-current");
             check(start(dir).currentHost(ipa).equals("a2.example.com"), "servers-start-follows-edit");
             list = start(dir);
             check(list.currentHost(ipa).equals("a2.example.com"), "servers-record-follows-edit");
@@ -971,6 +977,26 @@ public final class CoreTest {
             list.recordSignIn();
             check(start(dir).currentHost("x").equals(ipa), "servers-built-in-recorded");
             check(ServerList.quote("a\"b\\c").equals("\"a\\\"b\\\\c\""), "servers-quote");
+
+            // Names: kept per entry, trimmed; a server is matched by host and ports whatever its name.
+            check(list.save("n.example.com", "", " My server "), "servers-name-save");
+            check(last(list)[2].equals("My server"), "servers-name-trimmed");
+            check(list.replace("n.example.com", "", "n.example.com", "", "Renamed"), "servers-rename");
+            check(last(list)[2].equals("Renamed"), "servers-renamed");
+            check(list.save("n.example.com", "", null), "servers-name-save-again");
+            check(hosts(list).equals("n.example.com;"), "servers-name-one-copy");
+            list.replace("n.example.com", "", "n.example.com", "", "Named");
+            list.choose("n.example.com", "");
+            list = start(dir);
+            check("Named".equals(list.currentName()), "servers-current-name");
+            list.recordSignIn();
+            check("Named".equals(list.fallbackName()), "servers-fallback-name");
+            list.remove("n.example.com", "");
+            check(list.saved().isEmpty(), "servers-name-remove");
+            check(list.currentName() == null, "servers-name-gone");
+            check("server.name.festivity".equals(ServerList.defaultNameKey("cherry.festivity.moe")), "servers-default-festivity");
+            check("server.name.naot".equals(ServerList.defaultNameKey("168-110-12-27.sslip.io")), "servers-default-naot");
+            check(ServerList.defaultNameKey("a.example.com") == null, "servers-default-none");
         } catch (IOException e) {
             check(false, "servers-io");
         } finally {

@@ -32,6 +32,22 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
 - (void)handleSignInButtonTap:(id)sender;
 @end
 
+// naot-client: what the server lists show for a server: the player's name for it, else the known host's default
+// name, else the host (with its port map).
+static NSString *RBServerLabel(NSString *_Nullable host, NSString *_Nullable ports, NSString *_Nullable name) {
+    if (name.length > 0) {
+        return name;
+    }
+    NSString *key = [RBServerList defaultNameKeyForHost:host];
+    if (key != nil) {
+        return RBSignInText(key);
+    }
+    if (host == nil) {
+        return @"?";
+    }
+    return ports.length > 0 ? [NSString stringWithFormat:@"%@ (%@)", host, ports] : host;
+}
+
 @implementation RBAuthUIKitSignInOverlay
 
 - (nullable instancetype)initWithSessionController:
@@ -365,8 +381,8 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     _guestTop.constant = guest ? 10.0 : 0.0;
     _guestHeight.constant = guest ? 46.0 : 0.0;
     _serverButton.enabled = canStart;
-    NSString *host = [RBServerList currentHost] ?: @"?";
-    [_serverButton setTitle:[RBSignInTextWith(@"server.row", host) stringByAppendingString:@"  \u25BE"]
+    NSString *server = RBServerLabel([RBServerList currentHost], nil, [RBServerList currentName]);
+    [_serverButton setTitle:[RBSignInTextWith(@"server.row", server) stringByAppendingString:@"  \u25BE"]
                    forState:UIControlStateNormal];
     _languageButton.enabled = canStart;
     [_languageButton setTitle:[NSString stringWithFormat:@"\U0001F310 %@  \u25BE", RBSignInLanguageName(RBSignInLanguage())]
@@ -404,14 +420,15 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     });
 }
 
-- (void)askRestartForHost:(NSString *)host {
+// label: what the lists call the server the next start connects to.
+- (void)askRestartForServer:(NSString *)label {
     UIViewController *presenter = [self presenter];
     if (presenter == nil) {
         return;
     }
     UIAlertController *alert = [UIAlertController
         alertControllerWithTitle:RBSignInText(@"server.changed.title")
-                         message:RBSignInTextWith(@"server.changed.message", host)
+                         message:RBSignInTextWith(@"server.changed.message", label)
                   preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:RBSignInText(@"ok")
                                               style:UIAlertActionStyleDefault
@@ -426,8 +443,11 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     [self presentDialog:alert];
 }
 
-// The host and ports fields of the add and edit alerts.
-- (void)addServerFieldsToAlert:(UIAlertController *)alert host:(NSString *)host ports:(NSString *)ports {
+// The host, ports and name fields (textFields 0, 1, 2) of the add and edit alerts.
+- (void)addServerFieldsToAlert:(UIAlertController *)alert
+                          host:(NSString *)host
+                         ports:(NSString *)ports
+                          name:(NSString *)name {
     NSArray<NSString *> *placeholders = @[ @"play.example.com", RBSignInText(@"server.ports") ];
     NSArray<NSString *> *texts = @[ host, ports ];
     for (NSUInteger i = 0; i < placeholders.count; i++) {
@@ -439,9 +459,14 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
             field.autocorrectionType = UITextAutocorrectionTypeNo;
         }];
     }
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *field) {
+        field.placeholder = RBSignInText(@"server.name"); // any language: the default keyboard
+        field.text = name;
+        field.autocapitalizationType = UITextAutocapitalizationTypeWords;
+    }];
 }
 
-- (void)showEditServerWithHost:(NSString *)oldHost ports:(NSString *)oldPorts {
+- (void)showEditServerWithHost:(NSString *)oldHost ports:(NSString *)oldPorts name:(NSString *)oldName {
     UIViewController *presenter = [self presenter];
     if (presenter == nil) {
         return;
@@ -450,7 +475,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
         alertControllerWithTitle:RBSignInText(@"server.edit.title")
                          message:RBSignInText(@"server.help")
                   preferredStyle:UIAlertControllerStyleAlert];
-    [self addServerFieldsToAlert:alert host:oldHost ports:oldPorts];
+    [self addServerFieldsToAlert:alert host:oldHost ports:oldPorts name:oldName];
     __weak typeof(self) weakSelf = self;
     __weak UIAlertController *weakAlert = alert;
     [alert addAction:[UIAlertAction actionWithTitle:RBSignInText(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
@@ -462,7 +487,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                 [RBServerList removeServerWithHost:oldHost ports:oldPorts];
                                                 NSString *fallback = [RBServerList fallbackHost];
                                                 if (wasCurrent && fallback != nil) {
-                                                    [weakSelf askRestartForHost:fallback];
+                                                    [weakSelf askRestartForServer:RBServerLabel(fallback, nil, [RBServerList fallbackName])];
                                                 }
                                             }]];
     [alert addAction:[UIAlertAction actionWithTitle:RBSignInText(@"server.save")
@@ -471,16 +496,18 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                 (void)action;
                                                 NSString *host = weakAlert.textFields[0].text ?: @"";
                                                 NSString *ports = weakAlert.textFields[1].text ?: @"";
+                                                NSString *name = weakAlert.textFields[2].text ?: @"";
                                                 BOOL wasCurrent = [RBServerList isCurrentServerWithHost:oldHost ports:oldPorts];
                                                 if (![RBServerList replaceServerWithHost:oldHost
                                                                                    ports:oldPorts
                                                                                 withHost:host
-                                                                                   ports:ports]) {
+                                                                                   ports:ports
+                                                                                    name:name]) {
                                                     [weakSelf showInvalidServer];
                                                     return;
                                                 }
                                                 if (wasCurrent) {
-                                                    [weakSelf askRestartForHost:host];
+                                                    [weakSelf askRestartForServer:RBServerLabel(host, ports, name)];
                                                 }
                                             }]];
     [self presentDialog:alert];
@@ -507,13 +534,12 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                             preferredStyle:UIAlertControllerStyleActionSheet];
     __weak typeof(self) weakSelf = self;
     for (NSDictionary<NSString *, NSString *> *server in [self editableServers]) {
-        NSString *host = server[@"host"], *ports = server[@"ports"];
-        NSString *title = ports.length > 0 ? [NSString stringWithFormat:@"%@ (%@)", host, ports] : host;
-        [sheet addAction:[UIAlertAction actionWithTitle:title
+        NSString *host = server[@"host"], *ports = server[@"ports"], *name = server[@"name"];
+        [sheet addAction:[UIAlertAction actionWithTitle:RBServerLabel(host, ports, name)
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *action) {
                                                     (void)action;
-                                                    [weakSelf showEditServerWithHost:host ports:ports];
+                                                    [weakSelf showEditServerWithHost:host ports:ports name:name];
                                                 }]];
     }
     [sheet addAction:[UIAlertAction actionWithTitle:RBSignInText(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
@@ -531,7 +557,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
         alertControllerWithTitle:RBSignInText(@"server.add.title")
                          message:RBSignInText(@"server.help")
                   preferredStyle:UIAlertControllerStyleAlert];
-    [self addServerFieldsToAlert:alert host:@"" ports:@""];
+    [self addServerFieldsToAlert:alert host:@"" ports:@"" name:@""];
     __weak typeof(self) weakSelf = self;
     __weak UIAlertController *weakAlert = alert;
     [alert addAction:[UIAlertAction actionWithTitle:RBSignInText(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
@@ -541,12 +567,13 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                 (void)action;
                                                 NSString *host = weakAlert.textFields[0].text ?: @"";
                                                 NSString *ports = weakAlert.textFields[1].text ?: @"";
-                                                if (![RBServerList saveServerWithHost:host ports:ports] ||
+                                                NSString *name = weakAlert.textFields[2].text ?: @"";
+                                                if (![RBServerList saveServerWithHost:host ports:ports name:name] ||
                                                     ![RBServerList chooseServerWithHost:host ports:ports]) {
                                                     [weakSelf showInvalidServer];
                                                     return;
                                                 }
-                                                [weakSelf askRestartForHost:host];
+                                                [weakSelf askRestartForServer:RBServerLabel(host, ports, name)];
                                             }]];
     [self presentDialog:alert];
 }
@@ -608,21 +635,23 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
     }
     if (builtInHost != nil) {
         BOOL isCurrent = !onSaved && [builtInHost isEqualToString:current];
-        NSString *title = isCurrent ? [NSString stringWithFormat:@"\u2713 %@", builtInHost] : builtInHost;
+        NSString *builtInLabel = RBServerLabel(builtInHost, nil, nil);
+        NSString *title = isCurrent ? [NSString stringWithFormat:@"\u2713 %@", builtInLabel] : builtInLabel;
         [sheet addAction:[UIAlertAction actionWithTitle:title
                                                   style:UIAlertActionStyleDefault
                                                 handler:^(UIAlertAction *action) {
                                                     (void)action;
                                                     if (!isCurrent) {
                                                         [RBServerList chooseBuiltInServer];
-                                                        [weakSelf askRestartForHost:builtInHost];
+                                                        [weakSelf askRestartForServer:builtInLabel];
                                                     }
                                                 }]];
     }
     for (NSDictionary<NSString *, NSString *> *server in [RBServerList savedServers]) {
         NSString *host = server[@"host"], *ports = server[@"ports"];
         BOOL isCurrent = [RBServerList isCurrentServerWithHost:host ports:ports];
-        NSString *title = ports.length > 0 ? [NSString stringWithFormat:@"%@ (%@)", host, ports] : host;
+        NSString *label = RBServerLabel(host, ports, server[@"name"]);
+        NSString *title = label;
         if (isCurrent) {
             title = [@"\u2713 " stringByAppendingString:title];
         }
@@ -637,7 +666,7 @@ NSString *const RBAuthSignInButtonAccessibilityIdentifier =
                                                         [weakSelf showInvalidServer];
                                                         return;
                                                     }
-                                                    [weakSelf askRestartForHost:host];
+                                                    [weakSelf askRestartForServer:label];
                                                 }]];
     }
     [sheet addAction:[UIAlertAction actionWithTitle:RBSignInText(@"server.add.menu")

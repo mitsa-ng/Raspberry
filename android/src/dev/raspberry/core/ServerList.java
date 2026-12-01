@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -32,7 +31,10 @@ public final class ServerList {
         this.dir = dir;
     }
 
-    /** The saved servers in order, each {host, ports}; ports is a map such as "443=8443,80=8080", or "". */
+    /**
+     * The saved servers in order, each {host, ports, name}; ports is a map such as "443=8443,80=8080", or ""; name is
+     * the player's name for it, or "".
+     */
     public List<String[]> saved() {
         List<String[]> out = new ArrayList<String[]>();
         String text = read(SAVED);
@@ -55,7 +57,8 @@ public final class ServerList {
             Object host = ((Map<?, ?>) item).get("host");
             Object ports = ((Map<?, ?>) item).get("ports");
             if (host instanceof String && ((String) host).length() > 0) {
-                out.add(new String[] {(String) host, ports instanceof String ? (String) ports : ""});
+                out.add(new String[] {(String) host, ports instanceof String ? (String) ports : "",
+                        nameOf(((Map<?, ?>) item).get("name"))});
             }
         }
         return out;
@@ -137,7 +140,7 @@ public final class ServerList {
             Object ports = ((Map<?, ?>) item).get("ports");
             String p = ports instanceof String ? ((String) ports).trim() : "";
             if (host instanceof String && descriptor((String) host, p) != null) {
-                String[] entry = {((String) host).trim(), p};
+                String[] entry = {((String) host).trim(), p, nameOf(((Map<?, ?>) item).get("name"))};
                 if (indexOf(list, entry) < 0) {
                     list.add(entry);
                 }
@@ -146,12 +149,12 @@ public final class ServerList {
         writeSaved(list);
     }
 
-    /** Adds (or moves to the end) a valid server. */
-    public boolean save(String host, String ports) {
+    /** Adds (or moves to the end) a valid server; name may be null or "". */
+    public boolean save(String host, String ports, String name) {
         if (descriptor(host, ports) == null) {
             return false;
         }
-        String[] entry = {host.trim(), ports == null ? "" : ports.trim()};
+        String[] entry = {host.trim(), ports == null ? "" : ports.trim(), nameOf(name)};
         List<String[]> list = saved();
         removeEntry(list, entry);
         list.add(entry);
@@ -162,13 +165,13 @@ public final class ServerList {
      * Replaces a saved server in place. When the old one is the current server the next start uses the new one;
      * when it is the last signed-in server, that record follows the edit.
      */
-    public boolean replace(String oldHost, String oldPorts, String host, String ports) {
+    public boolean replace(String oldHost, String oldPorts, String host, String ports, String name) {
         String oldData = descriptor(oldHost, oldPorts);
         String newData = descriptor(host, ports);
         if (newData == null) {
             return false;
         }
-        String[] entry = {host.trim(), ports == null ? "" : ports.trim()};
+        String[] entry = {host.trim(), ports == null ? "" : ports.trim(), nameOf(name)};
         List<String[]> list = saved();
         int index = indexOf(list, new String[] {oldHost, oldPorts});
         if (index < 0) {
@@ -176,7 +179,7 @@ public final class ServerList {
         }
         list.set(index, entry);
         for (int i = list.size() - 1; i >= 0; i--) {
-            if (i != index && Arrays.equals(list.get(i), entry)) {
+            if (i != index && same(list.get(i), entry)) {
                 list.remove(i);
             }
         }
@@ -254,6 +257,43 @@ public final class ServerList {
         return hostOf(running, builtInHost);
     }
 
+    /** The player's name for the saved server this run is connected to, or null. */
+    public String currentName() {
+        for (String[] server : saved()) {
+            if (server[2].length() > 0 && isCurrent(server[0], server[1])) {
+                return server[2];
+            }
+        }
+        return null;
+    }
+
+    /** naot-client: the SignInText key of the default name of a known host (the Festivity and Naot servers), or null. */
+    public static String defaultNameKey(String host) {
+        String h = host == null ? "" : host.toLowerCase(java.util.Locale.ROOT);
+        if (h.equals("cherry.festivity.moe")) {
+            return "server.name.festivity";
+        }
+        if (h.equals("168-110-12-27.sslip.io")) {
+            return "server.name.naot";
+        }
+        return null;
+    }
+
+    /** The player's name for the last signed-in server, or null. */
+    public String fallbackName() {
+        String last = read(LAST);
+        for (String[] server : saved()) {
+            if (last != null && server[2].length() > 0 && last.equals(descriptor(server[0], server[1]))) {
+                return server[2];
+            }
+        }
+        return null;
+    }
+
+    private static String nameOf(Object name) {
+        return name instanceof String ? ((String) name).trim() : "";
+    }
+
     /** The host the next start uses when nothing is picked: the last signed-in server's, else builtInHost. */
     public String fallbackHost(String builtInHost) {
         return hostOf(read(LAST), builtInHost);
@@ -279,9 +319,14 @@ public final class ServerList {
         }
     }
 
+    // Same host and ports, whatever the names.
+    private static boolean same(String[] a, String[] b) {
+        return a[0].equals(b[0]) && a[1].equals(b[1]);
+    }
+
     private static int indexOf(List<String[]> list, String[] entry) {
         for (int i = 0; i < list.size(); i++) {
-            if (Arrays.equals(list.get(i), entry)) {
+            if (same(list.get(i), entry)) {
                 return i;
             }
         }
@@ -302,7 +347,8 @@ public final class ServerList {
                 b.append(',');
             }
             b.append("{\"host\":").append(quote(list.get(i)[0]))
-                    .append(",\"ports\":").append(quote(list.get(i)[1])).append('}');
+                    .append(",\"ports\":").append(quote(list.get(i)[1]))
+                    .append(",\"name\":").append(quote(list.get(i)[2])).append('}');
         }
         return write(SAVED, b.append(']').toString());
     }

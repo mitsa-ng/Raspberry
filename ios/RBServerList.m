@@ -94,6 +94,23 @@ static NSString *RBServerListTrim(NSString *value) {
     return [value stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
 }
 
+// The index of the entry for host/ports, whatever its name, or NSNotFound.
+static NSUInteger RBServerListIndex(NSArray<NSDictionary *> *list, NSString *host, NSString *ports) {
+    for (NSUInteger i = 0; i < list.count; i++) {
+        if ([list[i][@"host"] isEqualToString:host] && [list[i][@"ports"] isEqualToString:ports]) {
+            return i;
+        }
+    }
+    return NSNotFound;
+}
+
+static void RBServerListRemoveAll(NSMutableArray<NSDictionary *> *list, NSString *host, NSString *ports) {
+    NSUInteger i;
+    while ((i = RBServerListIndex(list, host, ports)) != NSNotFound) {
+        [list removeObjectAtIndex:i];
+    }
+}
+
 @implementation RBServerList
 
 + (NSArray<NSDictionary<NSString *, NSString *> *> *)savedServers {
@@ -113,8 +130,13 @@ static NSString *RBServerListTrim(NSString *value) {
         }
         NSString *host = item[@"host"];
         NSString *ports = item[@"ports"];
+        NSString *name = item[@"name"];
         if ([host isKindOfClass:NSString.class] && host.length > 0) {
-            [out addObject:@{@"host" : host, @"ports" : [ports isKindOfClass:NSString.class] ? ports : @""}];
+            [out addObject:@{
+                @"host" : host,
+                @"ports" : [ports isKindOfClass:NSString.class] ? ports : @"",
+                @"name" : [name isKindOfClass:NSString.class] ? RBServerListTrim(name) : @""
+            }];
         }
     }
     return out;
@@ -151,13 +173,14 @@ static NSString *RBServerListTrim(NSString *value) {
     return data;
 }
 
-+ (BOOL)saveServerWithHost:(NSString *)host ports:(NSString *)ports {
++ (BOOL)saveServerWithHost:(NSString *)host ports:(NSString *)ports name:(NSString *)name {
     if ([self descriptorForHost:host ports:ports] == nil) {
         return NO;
     }
-    NSDictionary *entry = @{@"host" : RBServerListTrim(host), @"ports" : RBServerListTrim(ports)};
+    NSDictionary *entry =
+        @{@"host" : RBServerListTrim(host), @"ports" : RBServerListTrim(ports), @"name" : RBServerListTrim(name ?: @"")};
     NSMutableArray *list = [[self savedServers] mutableCopy];
-    [list removeObject:entry];
+    RBServerListRemoveAll(list, entry[@"host"], entry[@"ports"]);
     [list addObject:entry];
     RBServerListWriteSaved(list);
     return YES;
@@ -166,21 +189,24 @@ static NSString *RBServerListTrim(NSString *value) {
 + (BOOL)replaceServerWithHost:(NSString *)oldHost
                         ports:(NSString *)oldPorts
                      withHost:(NSString *)host
-                        ports:(NSString *)ports {
+                        ports:(NSString *)ports
+                         name:(NSString *)name {
     NSData *oldData = [self descriptorForHost:oldHost ports:oldPorts];
     NSData *newData = [self descriptorForHost:host ports:ports];
     if (newData == nil) {
         return NO;
     }
-    NSDictionary *entry = @{@"host" : RBServerListTrim(host), @"ports" : RBServerListTrim(ports)};
+    NSDictionary *entry =
+        @{@"host" : RBServerListTrim(host), @"ports" : RBServerListTrim(ports), @"name" : RBServerListTrim(name ?: @"")};
     NSMutableArray *list = [[self savedServers] mutableCopy];
-    NSUInteger index = [list indexOfObject:@{@"host" : oldHost, @"ports" : oldPorts}];
+    NSUInteger index = RBServerListIndex(list, oldHost, oldPorts);
     if (index == NSNotFound) {
         return NO;
     }
     list[index] = entry;
     for (NSUInteger i = list.count; i-- > 0;) {
-        if (i != index && [list[i] isEqual:entry]) {
+        if (i != index && [list[i][@"host"] isEqualToString:entry[@"host"]] &&
+            [list[i][@"ports"] isEqualToString:entry[@"ports"]]) {
             [list removeObjectAtIndex:i];
         }
     }
@@ -208,7 +234,7 @@ static NSString *RBServerListTrim(NSString *value) {
         }
     }
     NSMutableArray *list = [[self savedServers] mutableCopy];
-    [list removeObject:@{@"host" : host, @"ports" : ports}];
+    RBServerListRemoveAll(list, host, ports);
     RBServerListWriteSaved(list);
 }
 
@@ -257,6 +283,37 @@ static NSString *RBServerListTrim(NSString *value) {
 
 + (nullable NSString *)currentHost {
     return [RBEndpoint endpointWithJSONData:RBServerListRunning error:nil].host ?: [self builtInHost];
+}
+
++ (nullable NSString *)currentName {
+    for (NSDictionary<NSString *, NSString *> *server in [self savedServers]) {
+        if (server[@"name"].length > 0 && [self isCurrentServerWithHost:server[@"host"] ports:server[@"ports"]]) {
+            return server[@"name"];
+        }
+    }
+    return nil;
+}
+
++ (nullable NSString *)defaultNameKeyForHost:(nullable NSString *)host {
+    NSString *key = host.lowercaseString;
+    if ([key isEqualToString:@"cherry.festivity.moe"]) {
+        return @"server.name.festivity";
+    }
+    if ([key isEqualToString:@"168-110-12-27.sslip.io"]) {
+        return @"server.name.naot";
+    }
+    return nil;
+}
+
++ (nullable NSString *)fallbackName {
+    NSData *last = RBServerListReadValid(RBServerListFileURL(RBServerListLastName));
+    for (NSDictionary<NSString *, NSString *> *server in [self savedServers]) {
+        if (last != nil && server[@"name"].length > 0 &&
+            [[self descriptorForHost:server[@"host"] ports:server[@"ports"]] isEqualToData:last]) {
+            return server[@"name"];
+        }
+    }
+    return nil;
 }
 
 + (nullable NSString *)fallbackHost {

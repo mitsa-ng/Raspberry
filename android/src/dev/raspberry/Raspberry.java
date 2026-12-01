@@ -903,7 +903,7 @@ public final class Raspberry {
             retryBtn.setVisibility(!launchCard && (live || failed) ? View.VISIBLE : View.GONE);
             retryBtn.setText(t("android.retry"));
             exitBtn.setText(t("android.exit"));
-            serverBtn.setText(t("server.row", currentHost()) + "  \u25BE");
+            serverBtn.setText(t("server.row", currentLabel()) + "  \u25BE");
             enable(serverBtn, !live);
             languageBtn.setText("\uD83C\uDF10 " + SignInText.nameOf(texts().language()) + "  \u25BE");
             enable(languageBtn, !live);
@@ -978,8 +978,23 @@ public final class Raspberry {
         return list != null ? list.currentHost(builtInHost()) : builtInHost();
     }
 
+    // naot-client: what the server lists show for a server {host, ports, name}: the player's name for it, else the
+    // known host's default name, else the host (with its port map).
     private static String label(String[] server) {
+        if (server.length > 2 && server[2].length() > 0) {
+            return server[2];
+        }
+        String key = ServerList.defaultNameKey(server[0]);
+        if (key != null) {
+            return t(key);
+        }
         return server[1].length() > 0 ? server[0] + " (" + server[1] + ")" : server[0];
+    }
+
+    private static String currentLabel() {
+        ServerList list = servers;
+        String name = list != null ? list.currentName() : null;
+        return label(new String[] {currentHost(), "", name != null ? name : ""});
     }
 
     private static boolean usable(Activity activity) {
@@ -1024,8 +1039,9 @@ public final class Raspberry {
         }
         final String stockHost = builtInHost();
         final boolean onBuiltIn = !onSaved && stockHost.equals(currentHost());
+        final String stockLabel = label(new String[] {stockHost, ""});
         final List<String> items = new ArrayList<String>();
-        items.add((onBuiltIn ? "✓ " : "") + stockHost);
+        items.add((onBuiltIn ? "✓ " : "") + stockLabel);
         for (String[] server : saved) {
             items.add((list.isCurrent(server[0], server[1]) ? "✓ " : "") + label(server));
         }
@@ -1040,7 +1056,7 @@ public final class Raspberry {
                         if (which == 0) {
                             if (!onBuiltIn) {
                                 list.chooseBuiltIn(builtIn);
-                                askRestart(activity, stockHost);
+                                askRestart(activity, stockLabel);
                             }
                         } else if (which <= saved.size()) {
                             String[] server = saved.get(which - 1);
@@ -1051,7 +1067,7 @@ public final class Raspberry {
                                 showInvalid(activity);
                                 return;
                             }
-                            askRestart(activity, server[0]);
+                            askRestart(activity, label(server));
                         } else if (which == saved.size() + 1) {
                             showServerForm(activity, null);
                         } else {
@@ -1106,8 +1122,12 @@ public final class Raspberry {
         form.setPadding(pad, 0, pad, 0);
         final EditText host = field(activity, "play.example.com", old != null ? old[0] : "");
         final EditText ports = field(activity, t("server.ports"), old != null ? old[1] : "");
+        final EditText name = field(activity, t("server.name"), old != null ? old[2] : "");
+        // Any language: a text keyboard with suggestions, not the URI one.
+        name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         form.addView(host);
         form.addView(ports);
+        form.addView(name);
         AlertDialog.Builder b = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(t(old == null ? "server.add.title" : "server.edit.title"))
                 .setMessage(t("server.help"))
@@ -1118,21 +1138,22 @@ public final class Raspberry {
                             public void onClick(DialogInterface d, int which) {
                                 String h = host.getText().toString().trim();
                                 String p = ports.getText().toString().trim();
+                                String n = name.getText().toString().trim();
                                 if (old == null) {
-                                    if (!list.save(h, p) || !list.choose(h, p)) {
+                                    if (!list.save(h, p, n) || !list.choose(h, p)) {
                                         showInvalid(activity);
                                         return;
                                     }
-                                    askRestart(activity, h);
+                                    askRestart(activity, label(new String[] {h, p, n}));
                                     return;
                                 }
                                 boolean wasCurrent = list.isCurrent(old[0], old[1]);
-                                if (!list.replace(old[0], old[1], h, p)) {
+                                if (!list.replace(old[0], old[1], h, p, n)) {
                                     showInvalid(activity);
                                     return;
                                 }
                                 if (wasCurrent) {
-                                    askRestart(activity, h);
+                                    askRestart(activity, label(new String[] {h, p, n}));
                                 }
                             }
                         });
@@ -1142,7 +1163,9 @@ public final class Raspberry {
                     boolean wasCurrent = list.isCurrent(old[0], old[1]);
                     list.remove(old[0], old[1]);
                     if (wasCurrent) {
-                        askRestart(activity, list.fallbackHost(builtInHost()));
+                        String name = list.fallbackName();
+                        askRestart(activity, label(new String[] {list.fallbackHost(builtInHost()), "",
+                                name != null ? name : ""}));
                     }
                 }
             });
@@ -1162,13 +1185,14 @@ public final class Raspberry {
     }
 
     /** The native routing is set up once per process, so a switch ends the process. */
-    private static void askRestart(final Activity activity, String host) {
+    // label: what the lists call the server the next start connects to.
+    private static void askRestart(final Activity activity, String label) {
         if (!usable(activity)) {
             return;
         }
         new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(t("server.changed.title"))
-                .setMessage(t("server.changed.message", host))
+                .setMessage(t("server.changed.message", label))
                 .setCancelable(false)
                 .setPositiveButton(t("ok"), new DialogInterface.OnClickListener() {
                     public void onClick(DialogInterface d, int which) {

@@ -122,6 +122,14 @@ static NSDictionary<NSString *, NSArray<NSString *> *> *RBSignInTable(void) {
             @"server.ports" : @[
                 @"Ports (optional)", @"連接埠（選填）", @"ポート（任意）", @"포트(선택)", @"พอร์ต (ไม่บังคับ)"
             ],
+            @"server.name" : @[ @"Name (optional)", @"名稱（選填）", @"名前（任意）", @"이름(선택)", @"ชื่อ (ไม่บังคับ)" ],
+            @"server.name.festivity" : @[
+                @"Festivity official server", @"Festivity官方伺服器", @"Festivity公式サーバー", @"Festivity 공식 서버",
+                @"เซิร์ฟเวอร์ทางการ Festivity"
+            ],
+            @"server.name.naot" : @[
+                @"Naot test server", @"Naot測試伺服器", @"Naotテストサーバー", @"Naot 테스트 서버", @"เซิร์ฟเวอร์ทดสอบ Naot"
+            ],
             @"server.connect" : @[ @"Connect", @"連線", @"接続", @"연결", @"เชื่อมต่อ" ],
             @"server.save" : @[ @"Save", @"儲存", @"保存", @"저장", @"บันทึก" ],
             @"server.remove" : @[ @"Remove", @"移除", @"削除", @"삭제", @"ลบ" ],
