@@ -282,6 +282,9 @@ public final class Raspberry {
                 if (id.equals("animal-outfit-layers") && !installQolAnimalOutfitLayers()) {
                     Log.w("raspberry", "qol animal-outfit-layers not installed");
                 }
+                if (id.equals("profile-head-photo") && !installQolProfileHeadPhoto()) {
+                    Log.w("raspberry", "qol profile-head-photo not installed");
+                }
             }
         } catch (Throwable t) {
             Log.w("raspberry", "qol skipped " + t.getClass().getSimpleName());
@@ -474,6 +477,7 @@ public final class Raspberry {
     private static native boolean installQolShopScrollbar();
     private static native boolean installQolItemDownload();
     private static native boolean installQolAnimalOutfitLayers();
+    private static native boolean installQolProfileHeadPhoto();
 
     /** Native upcall (qol_itemdl_android.c): Settings → Manage Storage was built (shown) or destroyed. */
     public static void itemDownloadPage(long layer, boolean shown) {

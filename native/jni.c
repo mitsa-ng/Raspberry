@@ -157,6 +157,7 @@ out:
 int rb_qol_install_shop_scrollbar(void);
 int rb_qol_install_item_download(void);
 int rb_qol_install_dressz(void);
+int rb_qol_install_headphoto(void);
 
 static jclass g_idl_cls;
 static jmethodID g_idl_mid;
@@ -224,6 +225,13 @@ JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installQolAnimalOutfitLa
     (void)env;
     (void)clazz;
     return rb_qol_install_dressz() == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+/* Optional QoL patch "profile-head-photo"; call only after installNative succeeded. */
+JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installQolProfileHeadPhoto(JNIEnv *env, jclass clazz) {
+    (void)env;
+    (void)clazz;
+    return rb_qol_install_headphoto() == 0 ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_nativeSetAuthUuid(JNIEnv *env, jclass clazz,

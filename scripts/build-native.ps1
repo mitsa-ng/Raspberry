@@ -30,7 +30,9 @@ $src = @(
     (Join-Path $root 'native\qol_android.c'),
     (Join-Path $root 'native\qol_itemdl_android.c'),
     (Join-Path $root 'native\dress_z.c'),
-    (Join-Path $root 'native\qol_dressz_android.c')
+    (Join-Path $root 'native\qol_dressz_android.c'),
+    (Join-Path $root 'native\qol_headphoto.c'),
+    (Join-Path $root 'native\qol_headphoto_android.c')
 )
 foreach ($abi in @('arm64-v8a', 'armeabi-v7a')) {
     $target = $(if ($abi -eq 'arm64-v8a') { 'aarch64-linux-android23' } else { 'armv7a-linux-androideabi23' })
