@@ -15,6 +15,7 @@ var Known = []string{
 	"shop-scrollbar",       // Closet page bar on the Interior, Fashion and Face shop grids
 	"item-download",        // Settings → Manage Storage: download all item resources from the server
 	"animal-outfit-layers", // human clothes drawn over the animal body instead of under it
+	"profile-head-photo",   // diary Edit Profile: tap the head to pick the profile picture from the album
 }
 
 // Default is the --qol value when the flag is not given.

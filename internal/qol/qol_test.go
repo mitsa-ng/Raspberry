@@ -14,6 +14,7 @@ func TestParse(t *testing.T) {
 		{"none", nil},
 		{"", nil},
 		{"shop-scrollbar", []string{"shop-scrollbar"}},
+		{"profile-head-photo,shop-scrollbar", []string{"shop-scrollbar", "profile-head-photo"}},
 		{" shop-scrollbar , shop-scrollbar ", []string{"shop-scrollbar"}},
 	} {
 		got, err := Parse(tc.in)

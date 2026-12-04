@@ -28,6 +28,7 @@ c_sources=(
     "$root/ios/RBQoLShopScrollBar.c"
     "$root/native/dress_z.c"
     "$root/ios/RBQoLDressZ.c"
+    "$root/native/qol_headphoto.c"
 )
 
 objc_sources=(
@@ -53,6 +54,7 @@ objc_sources=(
     "$root/ios/RBServerList.m"
     "$root/ios/RBSignInStrings.m"
     "$root/ios/RBQoLItemDownload.m"
+    "$root/ios/RBQoLHeadPhoto.mm"
 )
 
 for src in "${c_sources[@]}" "${objc_sources[@]}"; do
@@ -146,6 +148,13 @@ xcrun --sdk iphoneos clang \
     -c "$root/ios/RBQoLDressZ.c" \
     -o "$tmp/qol-dressz-ios15.o" || fail 'compile RBQoLDressZ.c failed'
 
+xcrun --sdk iphoneos clang \
+    -target arm64-apple-ios15.0 -isysroot "$sdk" \
+    -std=c11 -Wall -Wextra -Werror -fvisibility=hidden \
+    -I"$root/native" \
+    -c "$root/native/qol_headphoto.c" \
+    -o "$tmp/qol-headphoto-ios15.o" || fail 'compile qol_headphoto.c failed'
+
 xcrun --sdk iphoneos clang -dynamiclib \
     -target arm64-apple-ios15.0 -isysroot "$sdk" \
     -fblocks -fobjc-arc -Wall -Wextra -Werror -fvisibility=hidden \
@@ -157,8 +166,10 @@ xcrun --sdk iphoneos clang -dynamiclib \
     "$tmp/qol-shop-scrollbar-ios15.o" \
     "$tmp/dress-z-ios15.o" \
     "$tmp/qol-dressz-ios15.o" \
+    "$tmp/qol-headphoto-ios15.o" \
     -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework UIKit \
     -framework AuthenticationServices -framework Security -framework QuartzCore -framework WebKit \
+    -lc++ \
     -Wl,-install_name,@rpath/libraspberry.dylib \
     -current_version 1.0.0 \
     -compatibility_version 1.0.0 \

@@ -15,6 +15,7 @@
 #import "RBEndpoint.h"
 #import "RBQoLItemDownload.h"
 #import "RBQoLDressZ.h"
+#import "RBQoLHeadPhoto.h"
 #import "RBServerList.h"
 #import "RBLockedMainImageIdentity.h"
 #import "RBNoticeRouteClient.h"
@@ -1535,6 +1536,11 @@ static void RBRaspberryRuntimeInstallQoL(
     if ([ids containsObject:@"animal-outfit-layers"]) {
         int rc = rb_ios_qol_dressz_install(&image);
         os_log(OS_LOG_DEFAULT, "raspberry-ios qol animal-outfit-layers %{public}s",
+            rc == 0 ? "ok" : "failed");
+    }
+    if ([ids containsObject:@"profile-head-photo"]) {
+        int rc = rb_ios_qol_headphoto_install(&image);
+        os_log(OS_LOG_DEFAULT, "raspberry-ios qol profile-head-photo %{public}s",
             rc == 0 ? "ok" : "failed");
     }
 }
