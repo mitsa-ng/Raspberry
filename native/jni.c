@@ -156,6 +156,7 @@ out:
 
 int rb_qol_install_shop_scrollbar(void);
 int rb_qol_install_item_download(void);
+int rb_qol_install_dressz(void);
 
 static jclass g_idl_cls;
 static jmethodID g_idl_mid;
@@ -216,6 +217,13 @@ JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installQolShopScrollbar(
     (void)env;
     (void)clazz;
     return rb_qol_install_shop_scrollbar() == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+/* Optional QoL patch "animal-outfit-layers"; call only after installNative succeeded. */
+JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installQolAnimalOutfitLayers(JNIEnv *env, jclass clazz) {
+    (void)env;
+    (void)clazz;
+    return rb_qol_install_dressz() == 0 ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_nativeSetAuthUuid(JNIEnv *env, jclass clazz,

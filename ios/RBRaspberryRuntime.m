@@ -14,6 +14,7 @@
 #import "RBAuthUIKitSignInOverlay.h"
 #import "RBEndpoint.h"
 #import "RBQoLItemDownload.h"
+#import "RBQoLDressZ.h"
 #import "RBServerList.h"
 #import "RBLockedMainImageIdentity.h"
 #import "RBNoticeRouteClient.h"
@@ -1529,6 +1530,11 @@ static void RBRaspberryRuntimeInstallQoL(
             return RBRaspberryRuntimeActiveEndpoint().httpsOrigin;
         });
         os_log(OS_LOG_DEFAULT, "raspberry-ios qol item-download %{public}s",
+            rc == 0 ? "ok" : "failed");
+    }
+    if ([ids containsObject:@"animal-outfit-layers"]) {
+        int rc = rb_ios_qol_dressz_install(&image);
+        os_log(OS_LOG_DEFAULT, "raspberry-ios qol animal-outfit-layers %{public}s",
             rc == 0 ? "ok" : "failed");
     }
 }

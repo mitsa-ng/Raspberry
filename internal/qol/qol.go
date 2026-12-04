@@ -12,8 +12,9 @@ import (
 
 // Known holds every QoL patch id, in resource order. See docs/qol.md.
 var Known = []string{
-	"shop-scrollbar", // Closet page bar on the Interior, Fashion and Face shop grids
-	"item-download",  // Settings → Manage Storage: download all item resources from the server
+	"shop-scrollbar",       // Closet page bar on the Interior, Fashion and Face shop grids
+	"item-download",        // Settings → Manage Storage: download all item resources from the server
+	"animal-outfit-layers", // human clothes drawn over the animal body instead of under it
 }
 
 // Default is the --qol value when the flag is not given.

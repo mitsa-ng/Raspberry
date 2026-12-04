@@ -26,6 +26,8 @@ c_sources=(
     "$root/ios/RBSocketRouter.c"
     "$root/native/qol_scrollbar.c"
     "$root/ios/RBQoLShopScrollBar.c"
+    "$root/native/dress_z.c"
+    "$root/ios/RBQoLDressZ.c"
 )
 
 objc_sources=(
@@ -130,6 +132,20 @@ xcrun --sdk iphoneos clang \
     -c "$root/ios/RBQoLShopScrollBar.c" \
     -o "$tmp/qol-shop-scrollbar-ios15.o" || fail 'compile RBQoLShopScrollBar.c failed'
 
+xcrun --sdk iphoneos clang \
+    -target arm64-apple-ios15.0 -isysroot "$sdk" \
+    -std=c11 -Wall -Wextra -Werror -fvisibility=hidden \
+    -I"$root/native" \
+    -c "$root/native/dress_z.c" \
+    -o "$tmp/dress-z-ios15.o" || fail 'compile dress_z.c failed'
+
+xcrun --sdk iphoneos clang \
+    -target arm64-apple-ios15.0 -isysroot "$sdk" \
+    -std=c11 -Wall -Wextra -Werror -fvisibility=hidden \
+    -I"$root/ios" -I"$root/native" \
+    -c "$root/ios/RBQoLDressZ.c" \
+    -o "$tmp/qol-dressz-ios15.o" || fail 'compile RBQoLDressZ.c failed'
+
 xcrun --sdk iphoneos clang -dynamiclib \
     -target arm64-apple-ios15.0 -isysroot "$sdk" \
     -fblocks -fobjc-arc -Wall -Wextra -Werror -fvisibility=hidden \
@@ -139,6 +155,8 @@ xcrun --sdk iphoneos clang -dynamiclib \
     "$tmp/endpoint-ios15.o" \
     "$tmp/qol-scrollbar-ios15.o" \
     "$tmp/qol-shop-scrollbar-ios15.o" \
+    "$tmp/dress-z-ios15.o" \
+    "$tmp/qol-dressz-ios15.o" \
     -framework Foundation -framework CoreFoundation -framework CoreGraphics -framework UIKit \
     -framework AuthenticationServices -framework Security -framework QuartzCore -framework WebKit \
     -Wl,-install_name,@rpath/libraspberry.dylib \

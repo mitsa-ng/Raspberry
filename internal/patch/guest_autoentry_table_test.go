@@ -12,7 +12,7 @@ import (
 
 func TestGuestAutoEntryTables(t *testing.T) {
 	arm64 := mustLoad(t, "patches/libgame-arm64.tbl")
-	if len(arm64.Edits) != 10 || len(arm64.Windows) != 11 {
+	if len(arm64.Edits) != 12 || len(arm64.Windows) != 14 {
 		t.Fatalf("arm64 edits/windows = %d/%d", len(arm64.Edits), len(arm64.Windows))
 	}
 	assertTableEdit(t, arm64, 0x1ceef0c, "97e8fe17", "70f2fe17", "createGuestAccount")

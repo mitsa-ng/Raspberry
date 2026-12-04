@@ -17,7 +17,7 @@ func TestLockedTables(t *testing.T) {
 	if arm64.ID != "airarmor-state6-arm64" || arm64.SHA256 != LibgameArm64SHA {
 		t.Fatalf("arm64 id/hash %s %s", arm64.ID, arm64.SHA256)
 	}
-	if len(arm64.Edits) != 10 || len(arm64.Windows) != 11 {
+	if len(arm64.Edits) != 12 || len(arm64.Windows) != 14 {
 		t.Fatalf("arm64 edits/windows %d/%d", len(arm64.Edits), len(arm64.Windows))
 	}
 	arm64State6 := findTableEdit(t, arm64, 0x2f98021)

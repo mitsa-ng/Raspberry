@@ -38,3 +38,13 @@ edit 0x2f98021 00 f8 state-6 jump-table byte
 window 0x18d7808 60f24239e000003460ba40bd
 edit 0x18d7814 0190221e 01d0271e Square map-load timeout FMOV S1 5.0 to 30.0
 window 0x18d7818 0029201e1020211e60ba00bd8c01005460a20691d1ffff97e80f40fd60620591f30b40f9fd7bc2a8100ffe17f30b40f9e80f40fdfd7bc2a8c0035fd6e00313aa010080527ff202390544fe97
+
+# Animal avatar outfit layers (QoL animal-outfit-layers, native/qol_dressz_android.c): AvItem::AttatchSprite's
+# AvSprite::AddChild call (0x29b83fc) goes to a thunk in SbItemTable::InitializeForTool (0x2affb48, no callers, no
+# relocations). The thunk loads .bss slot 0x3e8a618: empty -> stock AddChild (0x29b2e7c); set -> the hook with
+# x4 = avatar (d10), x5 = SbDressItem ([x29+0xa8]), x6 = part copy (x21).
+window 0x29b83ec a2264039e00314aae10313aa03008012
+edit 0x29b83fc a0eaff97 d31d0594 AttatchSprite AddChild call to the outfit-layer thunk
+window 0x29b8400 e00317aae10313aae20315aac1f9ff97
+edit 0x2affb48 fd7bbda9fd030091f35301a9f55b02a913a00191f50300aa361c005314200e91 509c00f0100e43f9500000b5caccfa174401669ea55740f9e60315aa00021fd6 outfit-layer thunk over InitializeForTool
+window 0x2affb68 000680d230e00f94022000911f0800b91f0800f91f1400f9
