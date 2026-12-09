@@ -1719,7 +1719,7 @@ public final class Raspberry {
             conn.setReadTimeout(15000);
             conn.setUseCaches(false);
             if (pin != null) {
-                conn.setSSLSocketFactory(pinFactory(pin, endpoint.host()));
+                conn.setSSLSocketFactory(httpsFactory(pin, endpoint.host()));
             }
             int status = conn.getResponseCode();
             String loc = conn.getHeaderField("Location");
