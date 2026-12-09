@@ -46,6 +46,7 @@ static void TestDefaultsAndCase(void) {
         return;
     }
     CHECK([endpoint.host isEqualToString:@"example.test"], "canonical lowercase host");
+    CHECK(endpoint.cdnHost == nil, "omitted cdn is nil");
     CHECK([endpoint.httpsOrigin isEqualToString:@"https://example.test"], "default HTTPS origin");
     CHECK([endpoint mappedPortForOriginalClientPort:80] == 80, "identity 80");
     CHECK([endpoint mappedPortForOriginalClientPort:443] == 443, "identity 443");
@@ -91,6 +92,14 @@ static void TestHostValidation(void) {
     ExpectReject(@"{\"v\":1,\"host\":\"127.1\"}", RBEndpointErrorHostInvalid, "ambiguous numeric");
     ExpectReject(@"{\"v\":1,\"host\":\"0x7f000001\"}", RBEndpointErrorHostInvalid, "hex numeric");
     ExpectReject(@"{\"v\":1,\"host\":\"01.2.3.4\"}", RBEndpointErrorHostInvalid, "leading-zero IPv4");
+
+    RBEndpoint *withCDN = Endpoint(@"{\"v\":1,\"host\":\"example.test\",\"cdn\":\"CDN.Example.ORG\"}");
+    CHECK(withCDN != nil && [withCDN.cdnHost isEqualToString:@"cdn.example.org"], "canonical lowercase cdn");
+    ExpectReject(@"{\"v\":1,\"host\":\"example.test\",\"cdn\":\"\"}", RBEndpointErrorCDNInvalid, "empty cdn");
+    ExpectReject(@"{\"v\":1,\"host\":\"example.test\",\"cdn\":null}", RBEndpointErrorCDNInvalid, "null cdn");
+    ExpectReject(@"{\"v\":1,\"host\":\"example.test\",\"cdn\":\"203.0.113.10\"}", RBEndpointErrorCDNInvalid, "ipv4 cdn");
+    ExpectReject(@"{\"v\":1,\"host\":\"example.test\",\"cdn\":\"play-static.line-scdn.net\"}", RBEndpointErrorCDNInvalid, "line cdn");
+    ExpectReject(@"{\"v\":1,\"host\":\"example.test\",\"cdn\":\"obs.line-apps.com\"}", RBEndpointErrorCDNInvalid, "line obs cdn");
 }
 
 static void TestJSONAndVersionValidation(void) {

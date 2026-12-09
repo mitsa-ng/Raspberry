@@ -130,6 +130,17 @@ type rawDigest struct {
 // deterministic unsigned IPA byte streams in memory. qolList is the optional
 // raspberry/qol resource (internal/qol.Asset); nil adds no member.
 func BuildPackage(sourceIPA, dylib, endpointJSONRaw, qolList []byte) (PackageResult, error) {
+	return BuildPackageWithOptions(sourceIPA, dylib, endpointJSONRaw, qolList, IdentityOptions{})
+}
+
+// BuildPackageWithOptions is BuildPackage with optional display-name overrides.
+func BuildPackageWithOptions(sourceIPA, dylib, endpointJSONRaw, qolList []byte, opts IdentityOptions) (PackageResult, error) {
+	if err := ValidateRename(opts.Rename); err != nil {
+		return PackageResult{}, err
+	}
+	if err := ValidateBundleID(opts.BundleID); err != nil {
+		return PackageResult{}, err
+	}
 	if int64(len(sourceIPA)) != BaselineSize {
 		return PackageResult{}, fmt.Errorf("%w: size %d", ErrBaseline, len(sourceIPA))
 	}
@@ -178,22 +189,22 @@ func BuildPackage(sourceIPA, dylib, endpointJSONRaw, qolList []byte) (PackageRes
 		return PackageResult{}, err
 	}
 
-	pkgA, err := assembleArchive(sourceIPA, patchedMain, dylib, canonicalEndpoint, qolList)
+	pkgA, err := assembleArchive(sourceIPA, patchedMain, dylib, canonicalEndpoint, qolList, opts)
 	if err != nil {
 		return PackageResult{}, fmt.Errorf("ipa: package: assemble package A in memory: %w", err)
 	}
-	pkgB, err := assembleArchive(sourceIPA, patchedMain, dylib, canonicalEndpoint, qolList)
+	pkgB, err := assembleArchive(sourceIPA, patchedMain, dylib, canonicalEndpoint, qolList, opts)
 	if err != nil {
 		return PackageResult{}, fmt.Errorf("ipa: package: assemble package B in memory: %w", err)
 	}
 	if !bytes.Equal(pkgA, pkgB) {
 		return PackageResult{}, errors.New("ipa: package: two independent in-memory package builds are not byte-identical")
 	}
-	retained, err := verifyPackage(sourceIPA, pkgA, patchedMain, dylib, canonicalEndpoint, qolList)
+	retained, err := verifyPackage(sourceIPA, pkgA, patchedMain, dylib, canonicalEndpoint, qolList, opts)
 	if err != nil {
 		return PackageResult{}, fmt.Errorf("ipa: package: verify in-memory package A: %w", err)
 	}
-	retainedB, err := verifyPackage(sourceIPA, pkgB, patchedMain, dylib, canonicalEndpoint, qolList)
+	retainedB, err := verifyPackage(sourceIPA, pkgB, patchedMain, dylib, canonicalEndpoint, qolList, opts)
 	if err != nil {
 		return PackageResult{}, fmt.Errorf("ipa: package: verify in-memory package B: %w", err)
 	}
@@ -492,7 +503,7 @@ func readZipMember(f *zip.File, max uint64) ([]byte, error) {
 	return data, nil
 }
 
-func assembleArchive(snapshot, patchedMain, dylib, endpointJSON, qolList []byte) ([]byte, error) {
+func assembleArchive(snapshot, patchedMain, dylib, endpointJSON, qolList []byte, opts IdentityOptions) ([]byte, error) {
 	zr, err := zip.NewReader(bytes.NewReader(snapshot), int64(len(snapshot)))
 	if err != nil {
 		return nil, err
@@ -516,9 +527,27 @@ func assembleArchive(snapshot, patchedMain, dylib, endpointJSON, qolList []byte)
 	if err != nil {
 		return nil, fmt.Errorf("ipa: package: read Info.plist: %w", err)
 	}
-	patchedInfoPlist, err := addSupportedDevices(originalInfoPlist)
+	patchedInfoPlist, err := patchInfoPlist(originalInfoPlist, opts)
 	if err != nil {
 		return nil, err
+	}
+	patchedStrings := make(map[string][]byte)
+	if opts.Rename != "" {
+		for _, path := range infoPlistStringsPaths {
+			member, err := findUniqueMember(zr, path)
+			if err != nil {
+				return nil, err
+			}
+			orig, err := readZipMember(member, maxInfoPlistBytes)
+			if err != nil {
+				return nil, fmt.Errorf("ipa: package: read %s: %w", path, err)
+			}
+			patched, err := patchInfoPlistStrings(orig, opts.Rename)
+			if err != nil {
+				return nil, fmt.Errorf("ipa: package: patch %s: %w", path, err)
+			}
+			patchedStrings[path] = patched
+		}
 	}
 	if mainEntry.UncompressedSize64 != uint64(len(patchedMain)) {
 		return nil, errors.New("ipa: package: replacement main size does not match the source executable member")
@@ -541,6 +570,12 @@ func assembleArchive(snapshot, patchedMain, dylib, endpointJSON, qolList []byte)
 		if f.Name == infoPlistZipPath {
 			if err := writeReplacement(zw, f, patchedInfoPlist); err != nil {
 				return nil, fmt.Errorf("write replacement Info.plist: %w", err)
+			}
+			continue
+		}
+		if body, ok := patchedStrings[f.Name]; ok {
+			if err := writeReplacement(zw, f, body); err != nil {
+				return nil, fmt.Errorf("write replacement %s: %w", f.Name, err)
 			}
 			continue
 		}
@@ -637,7 +672,7 @@ func stripTimeExtra(extra []byte) []byte {
 	return out
 }
 
-func verifyPackage(sourceIPA, packed, expectedMain, expectedDylib, expectedEndpointJSON, expectedQoL []byte) (int, error) {
+func verifyPackage(sourceIPA, packed, expectedMain, expectedDylib, expectedEndpointJSON, expectedQoL []byte, opts IdentityOptions) (int, error) {
 	source, err := zip.NewReader(bytes.NewReader(sourceIPA), int64(len(sourceIPA)))
 	if err != nil {
 		return 0, err
@@ -677,7 +712,7 @@ func verifyPackage(sourceIPA, packed, expectedMain, expectedDylib, expectedEndpo
 			if err != nil {
 				return 0, fmt.Errorf("read source Info.plist: %w", err)
 			}
-			expectedPlist, err := addSupportedDevices(sourcePlist)
+			expectedPlist, err := patchInfoPlist(sourcePlist, opts)
 			if err != nil {
 				return 0, err
 			}
@@ -686,10 +721,31 @@ func verifyPackage(sourceIPA, packed, expectedMain, expectedDylib, expectedEndpo
 				return 0, fmt.Errorf("read packaged Info.plist: %w", err)
 			}
 			if !bytes.Equal(packagedPlist, expectedPlist) {
-				return 0, errors.New("packaged Info.plist differs from the exact supported-device update")
+				return 0, errors.New("packaged Info.plist differs from the exact expected update")
 			}
 			if dst.Method != src.Method || dst.Mode().Perm() != src.Mode().Perm() {
 				return 0, errors.New("packaged Info.plist compression or permissions differ from the locked source")
+			}
+			continue
+		}
+		if opts.Rename != "" && isInfoPlistStringsPath(src.Name) {
+			sourceStrings, err := readZipMember(src, maxInfoPlistBytes)
+			if err != nil {
+				return 0, fmt.Errorf("read source %s: %w", src.Name, err)
+			}
+			expectedStrings, err := patchInfoPlistStrings(sourceStrings, opts.Rename)
+			if err != nil {
+				return 0, err
+			}
+			packagedStrings, err := readZipMember(dst, maxInfoPlistBytes)
+			if err != nil {
+				return 0, fmt.Errorf("read packaged %s: %w", src.Name, err)
+			}
+			if !bytes.Equal(packagedStrings, expectedStrings) {
+				return 0, fmt.Errorf("packaged %s differs from expected rename update", src.Name)
+			}
+			if dst.Method != src.Method || dst.Mode().Perm() != src.Mode().Perm() {
+				return 0, fmt.Errorf("packaged %s compression or permissions differ from the locked source", src.Name)
 			}
 			continue
 		}
@@ -860,7 +916,15 @@ func validateMainWriteWindows(original, patched []byte) error {
 		{0x1ac1904, 0x1ac1908},
 		{0x1ac1928, 0x1ac192c},
 		{0x1438000, 0x1438004},
-		{0xe32fbc, 0xe32fc0},
+		{int(mapTimeoutRVA), int(mapTimeoutRVA + 4)},
+		{int(curlDownloadPoolRVA), int(curlDownloadPoolRVA + 4)},
+		{int(curlDefaultLowSpeedRVA), int(curlDefaultLowSpeedRVA + 4)},
+		{int(curlStaticLowSpeedRVA), int(curlStaticLowSpeedRVA + 4)},
+		{int(curlConnectTimeoutRVA), int(curlConnectTimeoutRVA + 4)},
+		{int(curlDNSCacheTimeoutRVA), int(curlDNSCacheTimeoutRVA + 4)},
+		{int(curlIdlePollRVA), int(curlIdlePollRVA + 4)},
+		{int(itemLookupCallRVA), int(itemLookupCallRVA + 4)},
+		{int(itemLookupStubRVA), int(itemLookupStubRVA) + len(itemLookupStubWords)*4},
 	}
 	for _, changed := range ranges {
 		found := false
@@ -888,8 +952,15 @@ func validateMainWriteWindows(original, patched []byte) error {
 	if got := binary.LittleEndian.Uint32(patched[0x1438000:]); got != 0xd503201f {
 		return fmt.Errorf("ipa: package: curl SNI gate word at 0x1438000 = 0x%08x, want NOP", got)
 	}
-	if got := binary.LittleEndian.Uint32(patched[0xe32fbc:]); got != 0x1e27d001 {
-		return fmt.Errorf("ipa: package: map-load timeout word at 0xe32fbc = 0x%08x, want FMOV S1,#30.0", got)
+	if got := binary.LittleEndian.Uint32(patched[mapTimeoutRVA:]); got != mapTimeoutPatchedWord {
+		return fmt.Errorf("ipa: package: map timeout word at 0x%x = 0x%08x, want FMOV S1, #30.0", mapTimeoutRVA, got)
+	}
+	for _, w := range curlTuningWindows {
+		for _, e := range w.edits {
+			if got := binary.LittleEndian.Uint32(patched[e.rva:]); got != e.patched {
+				return fmt.Errorf("ipa: package: %s word at 0x%x = 0x%08x, want 0x%08x", e.name, e.rva, got, e.patched)
+			}
+		}
 	}
 	for _, guard := range []struct {
 		name  string
@@ -928,8 +999,17 @@ func validateMainWriteWindows(original, patched []byte) error {
 		{name: "gethostbyname stub tail", start: 0x1ac192c, end: 0x1ac1934},
 		{name: "curl SNI VERIFYHOST load", start: 0x1437ffc, end: 0x1438000},
 		{name: "curl SNI SSLSetPeerDomainName call", start: 0x1438004, end: 0x1438030},
-		{name: "map-load timeout timer update", start: 0xe32fa8, end: 0xe32fbc},
-		{name: "map-load timeout compare and failure call", start: 0xe32fc0, end: 0xe32fd8},
+		{name: "map timeout prefix", start: int(mapTimeoutGuardStart), end: int(mapTimeoutRVA)},
+		{name: "map timeout suffix", start: int(mapTimeoutRVA + 4), end: int(mapTimeoutGuardEnd())},
+		{name: "download pool prefix", start: 0x17a98b8, end: int(curlDownloadPoolRVA)},
+		{name: "download pool suffix", start: int(curlDownloadPoolRVA + 4), end: 0x17a98e0},
+		{name: "default low-speed prefix", start: 0x179ce4c, end: int(curlDefaultLowSpeedRVA)},
+		{name: "default low-speed suffix", start: int(curlDefaultLowSpeedRVA + 4), end: 0x179ce6c},
+		{name: "static low-speed prefix", start: 0x17a3a64, end: int(curlStaticLowSpeedRVA)},
+		{name: "static low-speed suffix", start: int(curlStaticLowSpeedRVA + 4), end: 0x17a3a90},
+		{name: "connect/DNS timeout prefix", start: 0x179d0a0, end: int(curlConnectTimeoutRVA)},
+		{name: "connect/DNS timeout middle", start: int(curlConnectTimeoutRVA + 4), end: int(curlDNSCacheTimeoutRVA)},
+		{name: "connect/DNS timeout suffix", start: int(curlDNSCacheTimeoutRVA + 4), end: 0x179d0d0},
 	} {
 		if guard.end > len(original) {
 			return fmt.Errorf("ipa: package: guard window [%#x,%#x) exceeds executable size", guard.start, guard.end)

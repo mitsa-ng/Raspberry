@@ -58,18 +58,18 @@ func TestAssembleArchiveDeterministicAndPreservesRetainedRawMembers(t *testing.T
 		t.Fatalf("canonical endpoint=%s, want %s", canonicalEndpoint, wantCanonical)
 	}
 
-	pkgA, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint, nil)
+	pkgA, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint, nil, IdentityOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkgB, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint, nil)
+	pkgB, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint, nil, IdentityOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(pkgA, pkgB) {
 		t.Fatal("independent in-memory package builds differ")
 	}
-	retained, err := verifyPackage(source, pkgA, patchedMain, dylib, canonicalEndpoint, nil)
+	retained, err := verifyPackage(source, pkgA, patchedMain, dylib, canonicalEndpoint, nil, IdentityOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,17 +79,17 @@ func TestAssembleArchiveDeterministicAndPreservesRetainedRawMembers(t *testing.T
 
 	// Optional QoL list: one extra member, verified exactly, refused when unexpected or missing.
 	qolList := qol.Asset(qol.Known)
-	withQoL, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint, qolList)
+	withQoL, err := assembleArchive(source, patchedMain, dylib, canonicalEndpoint, qolList, IdentityOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := verifyPackage(source, withQoL, patchedMain, dylib, canonicalEndpoint, qolList); err != nil {
+	if _, err := verifyPackage(source, withQoL, patchedMain, dylib, canonicalEndpoint, qolList, IdentityOptions{}); err != nil {
 		t.Fatalf("QoL package rejected: %v", err)
 	}
-	if _, err := verifyPackage(source, withQoL, patchedMain, dylib, canonicalEndpoint, nil); err == nil {
+	if _, err := verifyPackage(source, withQoL, patchedMain, dylib, canonicalEndpoint, nil, IdentityOptions{}); err == nil {
 		t.Fatal("unrequested QoL member accepted")
 	}
-	if _, err := verifyPackage(source, pkgA, patchedMain, dylib, canonicalEndpoint, qolList); err == nil {
+	if _, err := verifyPackage(source, pkgA, patchedMain, dylib, canonicalEndpoint, qolList, IdentityOptions{}); err == nil {
 		t.Fatal("missing QoL member accepted")
 	}
 	if err := validateQoLList(qolList); err != nil {
@@ -747,15 +747,51 @@ func TestValidateMainWriteWindowsForFullPatch(t *testing.T) {
 		0x1ac1904,
 		0x1ac1928,
 		0x1438000,
-		0xe32fbc,
+		int(mapTimeoutRVA),
+		int(curlDownloadPoolRVA),
+		int(curlDefaultLowSpeedRVA),
+		int(curlStaticLowSpeedRVA),
+		int(curlConnectTimeoutRVA),
+		int(curlDNSCacheTimeoutRVA),
+		int(curlIdlePollRVA),
+		int(itemLookupCallRVA),
+		int(itemLookupStubRVA),
 	}
 	for _, off := range approvedOffsets {
+		if off == int(curlIdlePollRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], curlIdlePollPatchedWord)
+			continue
+		}
+		if off == int(itemLookupCallRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], itemLookupCallPatchedWord)
+			continue
+		}
 		if off == 0x1438000 {
 			binary.LittleEndian.PutUint32(patched[off:], curlSNIGatePatchedWord)
 			continue
 		}
-		if off == 0xe32fbc {
-			binary.LittleEndian.PutUint32(patched[off:], mapLoadTimeoutPatchedWord)
+		if off == int(mapTimeoutRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], mapTimeoutPatchedWord)
+			continue
+		}
+		if off == int(curlDownloadPoolRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], curlDownloadPoolPatchedWord)
+			continue
+		}
+		if off == int(curlDefaultLowSpeedRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], curlDefaultLowSpeedPatchedWord)
+			continue
+		}
+		if off == int(curlStaticLowSpeedRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], curlStaticLowSpeedPatchedWord)
+			continue
+		}
+		if off == int(curlConnectTimeoutRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], curlConnectTimeoutPatchedWord)
+			continue
+		}
+		if off == int(curlDNSCacheTimeoutRVA) {
+			binary.LittleEndian.PutUint32(patched[off:], curlDNSCacheTimeoutPatchedWord)
 			continue
 		}
 		if off == 0x53af68 {
@@ -781,6 +817,14 @@ func TestValidateMainWriteWindowsForFullPatch(t *testing.T) {
 		missingOne := append([]byte(nil), patched...)
 		if omitOff == 0x1438000 {
 			copy(missingOne[0x1438000:0x1438004], orig[0x1438000:0x1438004])
+		} else if omitOff == int(mapTimeoutRVA) {
+			copy(missingOne[mapTimeoutRVA:mapTimeoutRVA+4], orig[mapTimeoutRVA:mapTimeoutRVA+4])
+		} else if omitOff == int(curlDownloadPoolRVA) ||
+			omitOff == int(curlDefaultLowSpeedRVA) ||
+			omitOff == int(curlStaticLowSpeedRVA) ||
+			omitOff == int(curlConnectTimeoutRVA) ||
+			omitOff == int(curlDNSCacheTimeoutRVA) {
+			copy(missingOne[omitOff:omitOff+4], orig[omitOff:omitOff+4])
 		} else if omitOff == 0x53af68 {
 			copy(missingOne[0x53af68:0x53af6c], orig[0x53af68:0x53af6c])
 		} else if omitOff == int(gdprLoginReadyCallsiteRVA) {
@@ -805,6 +849,20 @@ func TestValidateMainWriteWindowsForFullPatch(t *testing.T) {
 	binary.LittleEndian.PutUint32(badSNIWord[0x1438000:], curlSNIGatePatchedWord+1)
 	if err := validateMainWriteWindows(orig, badSNIWord); err == nil {
 		t.Fatal("wrong curl SNI gate word was accepted")
+	}
+
+	// A wrong map timeout word must fail.
+	badTimeoutWord := append([]byte(nil), patched...)
+	binary.LittleEndian.PutUint32(badTimeoutWord[mapTimeoutRVA:], mapTimeoutOrigWord)
+	if err := validateMainWriteWindows(orig, badTimeoutWord); err == nil {
+		t.Fatal("wrong map timeout word was accepted")
+	}
+
+	// A wrong curl-tuning word must fail.
+	badPoolWord := append([]byte(nil), patched...)
+	binary.LittleEndian.PutUint32(badPoolWord[curlDownloadPoolRVA:], curlDownloadPoolOrigWord)
+	if err := validateMainWriteWindows(orig, badPoolWord); err == nil {
+		t.Fatal("wrong curl download pool word was accepted")
 	}
 
 	// Mutating outside approved windows must fail.

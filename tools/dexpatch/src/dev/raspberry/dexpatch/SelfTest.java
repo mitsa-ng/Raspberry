@@ -12,6 +12,7 @@ import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction20t
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21s;
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction21t;
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction22t;
+import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction31c;
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction31t;
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction3rc;
 import com.android.tools.smali.dexlib2.builder.instruction.BuilderInstruction51l;
@@ -19,11 +20,16 @@ import com.android.tools.smali.dexlib2.builder.instruction.BuilderPackedSwitchPa
 import com.android.tools.smali.dexlib2.iface.ClassDef;
 import com.android.tools.smali.dexlib2.iface.Method;
 import com.android.tools.smali.dexlib2.iface.MethodImplementation;
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction;
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction;
+import com.android.tools.smali.dexlib2.iface.instruction.OneRegisterInstruction;
+import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstruction;
 import com.android.tools.smali.dexlib2.immutable.ImmutableClassDef;
 import com.android.tools.smali.dexlib2.immutable.ImmutableDexFile;
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod;
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter;
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableFieldReference;
+import com.android.tools.smali.dexlib2.immutable.reference.ImmutableStringReference;
 import com.android.tools.smali.dexlib2.writer.io.FileDataStore;
 import com.android.tools.smali.dexlib2.writer.pool.DexPool;
 import java.io.File;
@@ -169,7 +175,82 @@ final class SelfTest {
         editedTailIsNotASubstring(dir);
         noticeRouting(dir);
         editTextClip(dir);
+        fileProviderEdit(dir);
         System.out.println("selftest ok");
+    }
+
+    /**
+     * Stock FileProvider constants: a low register, a high register (range form) and a jumbo
+     * const-string each get the call; an unrelated constant does not. The verify round trip
+     * accepts the edit and rejects an unedited copy.
+     */
+    private static void fileProviderEdit(File dir) throws Exception {
+        MutableMethodImplementation body = new MutableMethodImplementation(20);
+        body.addInstruction(Refs.constString(3, Edits.STOCK_FILE_PROVIDER));
+        body.addInstruction(Refs.constString(18, Edits.STOCK_FILE_PROVIDER));
+        body.addInstruction(new BuilderInstruction31c(Opcode.CONST_STRING_JUMBO, 4,
+                new ImmutableStringReference(Edits.STOCK_FILE_PROVIDER)));
+        body.addInstruction(Refs.constString(5, Edits.STOCK_FILE_PROVIDER + ".other"));
+        body.addInstruction(Refs.retVoid());
+        Method stock = method("fileProvider", "V", List.of(), body, true);
+        MutableMethodImplementation other = new MutableMethodImplementation(1);
+        other.addInstruction(Refs.constString(0, Edits.STOCK_FILE_PROVIDER + ".other"));
+        other.addInstruction(Refs.retVoid());
+        Method plain = method("plain", "V", List.of(), other, true);
+        if (Edits.edit(plain) != null) {
+            fail("unrelated constant edited");
+        }
+
+        MethodImplementation edited = Edits.edit(stock);
+        if (edited == null) {
+            fail("FileProvider constants not edited");
+        }
+        List<Instruction> insns = new ArrayList<>();
+        for (Instruction insn : edited.getInstructions()) {
+            insns.add(insn);
+        }
+        if (insns.size() != 11) {
+            fail("edited FileProvider size " + insns.size());
+        }
+        fileProviderSite(insns, 0, 3, Opcode.INVOKE_STATIC);
+        fileProviderSite(insns, 3, 18, Opcode.INVOKE_STATIC_RANGE);
+        fileProviderSite(insns, 6, 4, Opcode.INVOKE_STATIC);
+        if (Edits.isFileProviderCall(insns.get(9)) || Edits.isFileProviderCall(insns.get(10))) {
+            fail("unrelated constant rewritten");
+        }
+
+        File orig = new File(dir, "fileprovider-orig.dex");
+        write(orig, List.of(stock, plain));
+        File patched = new File(dir, "fileprovider-patched.dex");
+        write(patched, List.of(copy(stock, edited), plain));
+        Main.verify(orig.getPath(), patched.getPath());
+        boolean rejected = false;
+        try {
+            Main.verify(orig.getPath(), orig.getPath());
+        } catch (IllegalStateException e) {
+            rejected = true;
+        }
+        if (!rejected) {
+            fail("unedited FileProvider constants accepted");
+        }
+    }
+
+    /** One site: const-string vReg at, invoke-static (or /range) on vReg, then move-result-object vReg. */
+    private static void fileProviderSite(List<Instruction> insns, int at, int reg, Opcode callOp) {
+        if (!Edits.isStockAuthorityConst(insns.get(at)) || ((OneRegisterInstruction) insns.get(at)).getRegisterA() != reg) {
+            fail("const at " + at);
+        }
+        Instruction call = insns.get(at + 1);
+        boolean regOk = callOp == Opcode.INVOKE_STATIC_RANGE
+                ? ((RegisterRangeInstruction) call).getStartRegister() == reg && ((RegisterRangeInstruction) call).getRegisterCount() == 1
+                : ((FiveRegisterInstruction) call).getRegisterCount() == 1 && ((FiveRegisterInstruction) call).getRegisterC() == reg;
+        if (call.getOpcode() != callOp || !Edits.isFileProviderCall(call) || !regOk) {
+            fail("call at " + (at + 1) + " " + call.getOpcode());
+        }
+        Instruction move = insns.get(at + 2);
+        if (move.getOpcode() != Opcode.MOVE_RESULT_OBJECT || ((OneRegisterInstruction) move).getRegisterA() != reg) {
+            fail("move-result-object at " + (at + 2));
+        }
     }
 
     /** Mirrors stock ArtsEditTextLayout.dispatchDraw: clipPath inside an Exception try; only the call target changes. */

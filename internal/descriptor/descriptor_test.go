@@ -169,6 +169,63 @@ func TestParseTooLarge(t *testing.T) {
 	}
 }
 
+func TestParseCDN(t *testing.T) {
+	d, err := Parse([]byte(`{"v":1,"host":"cherry.example.org","cdn":"CDN.Example.ORG"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.CDN != "cdn.example.org" {
+		t.Fatalf("cdn=%q", d.CDN)
+	}
+	b, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `{"v":1,"host":"cherry.example.org","ports":{"80":80,"443":443,"10000":10000,"10123":10123},"cdn":"cdn.example.org"}`
+	// Check exact keys via round-trip and presence of cdn.
+	if !strings.Contains(string(b), `"cdn":"cdn.example.org"`) {
+		t.Fatalf("marshal missing cdn: %s (ref %s)", b, want)
+	}
+	rt, err := Parse(b)
+	if err != nil || rt.CDN != "cdn.example.org" {
+		t.Fatalf("roundtrip: %v %+v", err, rt)
+	}
+
+	// Omitting cdn must omit the key from JSON (backward compatible).
+	noCDN, err := Parse([]byte(`{"v":1,"host":"cherry.example.org"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	nb, err := json.Marshal(noCDN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(nb), `"cdn"`) {
+		t.Fatalf("omitted cdn leaked key: %s", nb)
+	}
+
+	rejects := []string{
+		`{"v":1,"host":"cherry.example.org","cdn":""}`,
+		`{"v":1,"host":"cherry.example.org","cdn":null}`,
+		`{"v":1,"host":"cherry.example.org","cdn":123}`,
+		`{"v":1,"host":"cherry.example.org","cdn":"203.0.113.10"}`,
+		`{"v":1,"host":"cherry.example.org","cdn":"198.18.0.1"}`,
+		`{"v":1,"host":"cherry.example.org","cdn":"127.1"}`,
+		`{"v":1,"host":"cherry.example.org","cdn":"https://cdn.example.org"}`,
+		`{"v":1,"host":"cherry.example.org","cdn":"cdn.example.org:443"}`,
+		`{"v":1,"host":"cherry.example.org","cdn":"cdn.example.org."}`,
+		`{"v":1,"host":"cherry.example.org","cdn":"play-static.line-scdn.net"}`,
+		`{"v":1,"host":"cherry.example.org","cdn":"obs.line-apps.com"}`,
+		`{"v":1,"host":"cherry.example.org","cdn":"fapi.play.naver.jp"}`,
+		`{"v":1,"host":"cherry.example.org","cdn":"lan3rd.line.me"}`,
+	}
+	for _, raw := range rejects {
+		if _, err := Parse([]byte(raw)); err == nil {
+			t.Fatalf("accepted invalid cdn: %s", raw)
+		}
+	}
+}
+
 func bytesRepeat(c byte, n int) []byte {
 	b := make([]byte, n)
 	for i := range b {

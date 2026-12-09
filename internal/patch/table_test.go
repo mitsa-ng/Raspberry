@@ -17,26 +17,43 @@ func TestLockedTables(t *testing.T) {
 	if arm64.ID != "airarmor-state6-arm64" || arm64.SHA256 != LibgameArm64SHA {
 		t.Fatalf("arm64 id/hash %s %s", arm64.ID, arm64.SHA256)
 	}
-	if len(arm64.Edits) != 12 || len(arm64.Windows) != 14 {
+	if len(arm64.Edits) != 21 || len(arm64.Windows) != 31 {
 		t.Fatalf("arm64 edits/windows %d/%d", len(arm64.Edits), len(arm64.Windows))
+	}
+	arm64State4 := findTableEdit(t, arm64, 0x2f9801f)
+	if !bytes.Equal(arm64State4.Expected, []byte{0x00}) || !bytes.Equal(arm64State4.Replacement, []byte{0xf8}) {
+		t.Fatalf("arm64 state-4 bytes")
 	}
 	arm64State6 := findTableEdit(t, arm64, 0x2f98021)
 	if !bytes.Equal(arm64State6.Expected, []byte{0x00}) || !bytes.Equal(arm64State6.Replacement, []byte{0xf8}) {
-		t.Fatalf("arm64 bytes")
+		t.Fatalf("arm64 state-6 bytes")
+	}
+	assertTableWindow(t, arm64, 0x2f9801c, "00f8f8")
+	assertTableWindow(t, arm64, 0x2f98020, "00")
+	assertTableWindow(t, arm64, 0x2f98022, "f8f80000")
+	arm64Timeout := findTableEdit(t, arm64, 0x18d7814)
+	if !bytes.Equal(arm64Timeout.Expected, []byte{0x01, 0x90, 0x22, 0x1e}) ||
+		!bytes.Equal(arm64Timeout.Replacement, []byte{0x01, 0xd0, 0x27, 0x1e}) {
+		t.Fatalf("arm64 map-timeout bytes")
 	}
 
 	armv7 := mustLoad(t, "patches/libgame-armv7.tbl")
 	if armv7.ID != "airarmor-state6-armv7" || armv7.SHA256 != LibgameArmv7SHA {
 		t.Fatalf("armv7 id/hash %s %s", armv7.ID, armv7.SHA256)
 	}
-	if len(armv7.Edits) != 10 || len(armv7.Windows) != 12 {
+	if len(armv7.Edits) != 18 || len(armv7.Windows) != 26 {
 		t.Fatalf("armv7 edits/windows %d/%d", len(armv7.Edits), len(armv7.Windows))
 	}
-	armv7State6 := findTableEdit(t, armv7, 0x13dc502)
-	if !bytes.Equal(armv7State6.Expected, []byte{0x39}) || !bytes.Equal(armv7State6.Replacement, []byte{0x19}) {
+	armv7State46 := findTableEdit(t, armv7, 0x13dc502)
+	if !bytes.Equal(armv7State46.Expected, []byte{0x39}) || !bytes.Equal(armv7State46.Replacement, []byte{0x11}) {
 		t.Fatalf("armv7 bytes")
 	}
 	assertTableWindow(t, armv7, 0x13dc500, "40f23933")
+	armv7Timeout := findTableEdit(t, armv7, 0x10b55cc)
+	if !bytes.Equal(armv7Timeout.Expected, []byte{0xf1, 0xee, 0x04, 0x7a}) ||
+		!bytes.Equal(armv7Timeout.Replacement, []byte{0xf3, 0xee, 0x0e, 0x7a}) {
+		t.Fatalf("armv7 map-timeout bytes")
+	}
 }
 
 func TestApplySynthetic(t *testing.T) {

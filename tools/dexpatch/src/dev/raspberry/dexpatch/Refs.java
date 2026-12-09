@@ -39,6 +39,8 @@ final class Refs {
             HELPER, "afterGameLoad", List.of("Landroid/app/Activity;"), "V");
     static final MethodReference REWRITE = method(
             HELPER, "rewrite", List.of("Ljava/lang/String;"), "Ljava/lang/String;");
+    static final MethodReference FILE_PROVIDER_AUTHORITY = method(
+            HELPER, "fileProviderAuthority", List.of("Ljava/lang/String;"), "Ljava/lang/String;");
     static final MethodReference CAPTURE_NOTICE_CONTEXT = method(
             HELPER, "captureNoticeContext", List.of("Landroid/content/Context;"), "V");
     static final MethodReference PREPARE_NOTICE = method(

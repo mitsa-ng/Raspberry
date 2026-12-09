@@ -12,7 +12,7 @@ The isolated iOS exchange client uses default platform TLS, rejects redirects an
 
 - Redirect only the documented game-host allowlist. Unrelated traffic must remain unchanged even when it shares an IP address with the endpoint. Endpoint failures must not fall back to LINE's hosts.
 - Validate the endpoint hostname and destination ports. Only patch-time configuration and app-private storage may supply them; browser callbacks cannot change them.
-- Authenticate Java-side endpoint requests with platform TLS validation. A development certificate pin must be explicit, endpoint-scoped and loudly identified as a lab option; it is not a trust-all switch.
+- Authenticate Java-side endpoint requests with platform TLS validation, supplemented on Raspberry's own HTTPS connections (`POST /auth/v1/exchange` and routed HTTPS notices) by a small fingerprint-verified set of bundled public roots (`ISRG Root X1/X2/YR/YE` and `GTS Root R1–R4`, checked only after the Android system trust store rejects a chain, with hostname verification unchanged). A development certificate pin must be explicit, endpoint-scoped and loudly identified as a lab option; it is not a trust-all switch.
 - Bind each Discord attempt to this device with random state and S256 PKCE. Accept only a live attempt's matching return, then exchange a short-lived, single-use ticket. Do not log credentials or callback query strings.
 - Change only the client's re-signing compatibility case. Unrelated compatibility states are outside the patch's scope.
 - Keep keystores, password files, patched APKs, raw logs, captures and APK-derived analysis outside Git. Package installations must not modify global Python.

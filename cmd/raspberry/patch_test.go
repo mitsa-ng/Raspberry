@@ -39,11 +39,11 @@ func TestPortMapSet(t *testing.T) {
 }
 
 func TestDescriptorAsset(t *testing.T) {
-	d, asset, err := descriptorAsset("Example.TEST", map[int]int{443: 8443})
+	d, asset, err := descriptorAsset("Example.TEST", "", map[int]int{443: 8443})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Host != "example.test" || d.MapPort(443) != 8443 || d.MapPort(80) != 80 {
+	if d.Host != "example.test" || d.CDN != "" || d.MapPort(443) != 8443 || d.MapPort(80) != 80 {
 		t.Fatalf("descriptor %+v", d)
 	}
 	// encoding/json emits struct fields in declaration order (v, host, ports).
@@ -51,12 +51,25 @@ func TestDescriptorAsset(t *testing.T) {
 	if string(asset) != want {
 		t.Fatalf("asset %s", asset)
 	}
-	if _, again, err := descriptorAsset("Example.TEST", map[int]int{443: 8443}); err != nil || !bytes.Equal(asset, again) {
+	if _, again, err := descriptorAsset("Example.TEST", "", map[int]int{443: 8443}); err != nil || !bytes.Equal(asset, again) {
 		t.Fatalf("not deterministic: %v", err)
 	}
+	dCDN, assetCDN, err := descriptorAsset("Example.TEST", "CDN.Example.TEST", map[int]int{443: 8443})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const wantCDN = `{"v":1,"host":"example.test","ports":{"10000":10000,"10123":10123,"443":8443,"80":80},"cdn":"cdn.example.test"}`
+	if dCDN.CDN != "cdn.example.test" || string(assetCDN) != wantCDN {
+		t.Fatalf("cdn asset %s", assetCDN)
+	}
 	for _, host := range []string{"", "198.18.0.1", "a:b", "-bad.test", "host/name"} {
-		if _, _, err := descriptorAsset(host, nil); err == nil {
+		if _, _, err := descriptorAsset(host, "", nil); err == nil {
 			t.Fatalf("host %q accepted", host)
+		}
+	}
+	for _, badCDN := range []string{"203.0.113.10", "198.18.0.1", "https://cdn.example.test", "play-static.line-scdn.net", "cdn.example.test."} {
+		if _, _, err := descriptorAsset("example.test", badCDN, nil); err == nil {
+			t.Fatalf("cdn %q accepted", badCDN)
 		}
 	}
 }
@@ -113,6 +126,8 @@ func TestPatchUsage(t *testing.T) {
 		"bad port":       append(base[:len(base):len(base)], "--port", "53=53"),
 		"bad pin":        append(base[:len(base):len(base)], "--dev-pin-sha256", "abc"),
 		"bad qol":        append(base[:len(base):len(base)], "--qol", "bogus"),
+		"bad cdn ip":     append(base[:len(base):len(base)], "--cdn-host", "203.0.113.10"),
+		"bad cdn line":   append(base[:len(base):len(base)], "--cdn-host", "play-static.line-scdn.net"),
 		"bad endpoint":   append(base[:len(base):len(base)], "--endpoint", "198.18.0.1"),
 		"extra arg":      append(base[:len(base):len(base)], "junk"),
 	}
@@ -276,5 +291,45 @@ func TestKeygenUsage(t *testing.T) {
 	}
 	if _, err := os.Lstat(ks); err == nil {
 		t.Fatalf("%s was written", ks)
+	}
+}
+
+func TestPatchRenameFlagValidation(t *testing.T) {
+	dir := tempDir(t)
+	outDir := filepath.Join(dir, "out")
+	ks := filepath.Join(dir, "k.p12")
+	for _, bad := range []string{"   ", "bad\nname", strings.Repeat("a", 81)} {
+		var out, errb bytes.Buffer
+		code := run([]string{
+			"patch", "--apk", filepath.Join(dir, "in.apk"),
+			"--endpoint", "cherry.example.org",
+			"--out", outDir,
+			"--keystore", ks,
+			"--password-env", "PW",
+			"--rename", bad,
+		}, &out, &errb)
+		if code != 2 || !strings.Contains(errb.String(), "--rename") {
+			t.Fatalf("bad rename %q: code=%d stderr=%q", bad, code, errb.String())
+		}
+	}
+}
+
+func TestPatchApplicationIDFlagValidation(t *testing.T) {
+	dir := tempDir(t)
+	outDir := filepath.Join(dir, "out")
+	ks := filepath.Join(dir, "k.p12")
+	for _, bad := range []string{"jp.naver.lineplay.android", "single", "a..b", "a.b-c", "a.b\nc"} {
+		var out, errb bytes.Buffer
+		code := run([]string{
+			"patch", "--apk", filepath.Join(dir, "in.apk"),
+			"--endpoint", "cherry.example.org",
+			"--out", outDir,
+			"--keystore", ks,
+			"--password-env", "PW",
+			"--application-id", bad,
+		}, &out, &errb)
+		if code != 2 || !strings.Contains(errb.String(), "--application-id") {
+			t.Fatalf("bad application ID %q: code=%d stderr=%q", bad, code, errb.String())
+		}
 	}
 }

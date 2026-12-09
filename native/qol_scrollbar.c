@@ -17,7 +17,8 @@ enum {
     VT_GET_CHILD_BY_TAG = 424,
     VT_GET_PARENT = 456,
     VT_GET_TAG = 560,
-    SV_VIEW_W = 472
+    SV_VIEW_W = 472,
+    SV_VIEW_H = 476
 };
 
 #define QSB_Z 100
@@ -88,81 +89,44 @@ static int table_pages(void *table) {
     return rb_qsb_page_count(min.x, AT(table, g_l.tv_page_w, float));
 }
 
-/*
- * Interior/Fashion: track directly under the grid, like the Closet's
- * L_SCROLL_AREA band. Face: its grid (CosmeticShop.plist TBV_SELECT) reaches
- * the bottom of the screen, so the track sits inside the grid's bottom edge
- * instead, one track height up; the knob (2.5 track heights, centered) then
- * stays inside the grid's empty bottom strip.
- */
-static const bool k_inside[RB_QSB_SHOP_N] = {false, false, true};
+/* arts::CPageViewDx::getMaxPageCount, floored at 1 and capped. */
+static int pager_pages(void *pager) {
+    int n = g_s.pager_page_count(pager);
+    if (n < 1) {
+        return 1;
+    }
+    return n > QSB_MAX_PAGES ? QSB_MAX_PAGES : n;
+}
 
-static void place_bar(int shop, void *bar, void *table) {
-    const float *tp = node_pos(table);
+static bool is_pager(int shop) {
+    return g_l.shop[shop].table == 0;
+}
+
+/*
+ * BELOW: track directly under the grid, like the Closet's L_SCROLL_AREA band.
+ * INSIDE: the grid reaches the bottom of the screen (Face shop), so the track
+ * sits one track height inside its bottom edge. ABOVE: the grid reaches the
+ * bottom and its rows are full (Model House), so the track sits on its top edge.
+ */
+static void place_bar(int shop, void *bar, void *view) {
+    const float *tp = node_pos(view);
     const float *r = &AT(bar, g_l.sb_rect, float); /* x, y, w, h */
     const float *bp = node_pos(bar);
     float want[2];
     want[0] = tp[0] - r[0];
-    want[1] = k_inside[shop] ? tp[1] + r[3] - r[1] : tp[1] - (r[1] + r[3]);
+    switch (g_l.shop[shop].place) {
+    case RB_QSB_INSIDE:
+        want[1] = tp[1] + r[3] - r[1];
+        break;
+    case RB_QSB_ABOVE:
+        want[1] = tp[1] + AT(view, SV_VIEW_H, float) - r[1];
+        break;
+    default:
+        want[1] = tp[1] - (r[1] + r[3]);
+        break;
+    }
     if (bp[0] != want[0] || bp[1] != want[1]) {
         node_set_pos(bar, want);
-    }
-}
-
-static void on_bar(void *table, void *bar);
-
-static void *attach(int shop, void *table, void *parent) {
-    void *bar = g_s.bar_create(0, 0, AT(table, SV_VIEW_W, float));
-    if (!bar) {
-        return NULL;
-    }
-    g_s.bar_set_callback(bar, table, on_bar, 0);
-    g_s.bar_set_gap(bar, QSB_GAP);
-    node_set_visible(bar, false);
-    place_bar(shop, bar, table);
-    node_add(parent, bar, QSB_Z, RB_QSB_TAG);
-    g_s.table_show_builtin_bar(table, false);
-    return bar;
-}
-
-static void sync(int shop, void *table) {
-    void *parent;
-    void *bar;
-    int count;
-    int cur;
-    bool show;
-    if (!AT(table, g_l.tv_paging, uint8_t) || AT(table, g_l.tv_dir, int32_t) != 0) {
-        return;
-    }
-    parent = node_parent(table);
-    if (!parent) {
-        return;
-    }
-    bar = node_child(parent, RB_QSB_TAG);
-    if (!bar) {
-        bar = attach(shop, table, parent);
-    } else if (AT(bar, g_l.sb_target, void *) != table) {
-        bar = NULL;
-    }
-    if (!bar) {
-        return;
-    }
-    count = table_pages(table);
-    cur = AT(table, g_l.tv_cur_page, int32_t);
-    if (cur < 0) {
-        cur = 0;
-    } else if (cur >= count) {
-        cur = count - 1;
-    }
-    show = count > 1;
-    if (AT(bar, g_l.sb_count, int32_t) != count) {
-        g_s.bar_set_page_count(bar, cur, count);
-    } else if (show && !AT(bar, g_l.sb_drag, uint8_t) && AT(bar, g_l.sb_page, int32_t) != cur) {
-        g_s.bar_set_page(bar, cur, true);
-    }
-    place_bar(shop, bar, table);
-    if (node_visible(bar) != show) {
-        node_set_visible(bar, show);
     }
 }
 
@@ -182,8 +146,101 @@ static void on_bar(void *table, void *bar) {
     g_s.table_set_page(table, page, false);
 }
 
+/* Same as NaDyeShopBaseItemSelectPopup::OnPageScrollBarEvent, plus a range check. */
+static void on_bar_pager(void *pager, void *bar) {
+    int page;
+    if (!__atomic_load_n(&g_ready, __ATOMIC_ACQUIRE) || !pager || !bar ||
+        node_tag(bar) != RB_QSB_TAG) {
+        return;
+    }
+    page = AT(bar, g_l.sb_page, int32_t);
+    if (page < 0 || page >= pager_pages(pager)) {
+        return;
+    }
+    g_s.pager_set_page(pager, page, false);
+}
+
+static void *attach(int shop, void *view, void *parent) {
+    void *bar = g_s.bar_create(0, 0, AT(view, SV_VIEW_W, float));
+    if (!bar) {
+        return NULL;
+    }
+    g_s.bar_set_callback(bar, view, is_pager(shop) ? on_bar_pager : on_bar, 0);
+    g_s.bar_set_gap(bar, QSB_GAP);
+    node_set_visible(bar, false);
+    place_bar(shop, bar, view);
+    node_add(parent, bar, QSB_Z, RB_QSB_TAG);
+    if (!is_pager(shop)) {
+        g_s.table_show_builtin_bar(view, false);
+    } else if (g_s.pager_show_builtin_bar) {
+        g_s.pager_show_builtin_bar(view, false);
+    }
+    return bar;
+}
+
+/* A pager slot shared by every arts::CPageViewDx acts only on its shop's grid. */
+static bool parent_ok(int shop, void *view) {
+    const void *vt = g_s.shop_parent_vt[shop];
+    void *parent;
+    if (!vt) {
+        return true;
+    }
+    parent = node_parent(view);
+    return parent && AT(parent, 0, const void *) == vt;
+}
+
+static void sync(int shop, void *view) {
+    void *parent;
+    void *bar;
+    int count;
+    int cur;
+    bool show;
+    if (is_pager(shop)) {
+        if (AT(view, g_l.pv_dir, int32_t) != 0) {
+            return;
+        }
+    } else if (!AT(view, g_l.tv_paging, uint8_t) || AT(view, g_l.tv_dir, int32_t) != 0) {
+        return;
+    }
+    parent = node_parent(view);
+    if (!parent) {
+        return;
+    }
+    bar = node_child(parent, RB_QSB_TAG);
+    if (!bar) {
+        bar = attach(shop, view, parent);
+    } else if (AT(bar, g_l.sb_target, void *) != view) {
+        bar = NULL;
+    }
+    if (!bar) {
+        return;
+    }
+    if (is_pager(shop)) {
+        count = pager_pages(view);
+        cur = AT(view, g_l.pv_cur_page, int32_t);
+    } else {
+        count = table_pages(view);
+        cur = AT(view, g_l.tv_cur_page, int32_t);
+    }
+    if (cur < 0) {
+        cur = 0;
+    } else if (cur >= count) {
+        cur = count - 1;
+    }
+    show = count > 1;
+    if (AT(bar, g_l.sb_count, int32_t) != count) {
+        g_s.bar_set_page_count(bar, cur, count);
+    } else if (show && !AT(bar, g_l.sb_drag, uint8_t) && AT(bar, g_l.sb_page, int32_t) != cur) {
+        g_s.bar_set_page(bar, cur, true);
+    }
+    place_bar(shop, bar, view);
+    if (node_visible(bar) != show) {
+        node_set_visible(bar, show);
+    }
+}
+
 static void on_scroll(int shop, void *delegate, void *view) {
-    void *table;
+    const rb_qsb_shop *s;
     if (!__atomic_load_n(&g_ready, __ATOMIC_ACQUIRE)) {
         return; /* stock slots are empty stubs */
     }
@@ -191,9 +248,14 @@ static void on_scroll(int shop, void *delegate, void *view) {
     if (!delegate || !view) {
         return;
     }
-    table = AT((char *)delegate - g_l.shop_delegate, g_l.shop_table[shop], void *);
-    if (table == view) {
-        sync(shop, table);
+    s = &g_l.shop[shop];
+    if (s->table) {
+        /* Only the shop's own main grid (other tables share the delegate). */
+        if (AT((char *)delegate - s->delegate, s->table, void *) == view) {
+            sync(shop, view);
+        }
+    } else if (AT(view, 0, const void *) == g_s.pager_vtable && parent_ok(shop, view)) {
+        sync(shop, view);
     }
 }
 
@@ -207,6 +269,38 @@ void rb_qsb_hook_fashion(void *delegate, void *view) {
 
 void rb_qsb_hook_face(void *delegate, void *view) {
     on_scroll(RB_QSB_FACE, delegate, view);
+}
+
+void rb_qsb_hook_minipet(void *delegate, void *view) {
+    on_scroll(RB_QSB_MINIPET, delegate, view);
+}
+
+void rb_qsb_hook_remodeling(void *delegate, void *view) {
+    on_scroll(RB_QSB_REMODELING, delegate, view);
+}
+
+void rb_qsb_hook_modelhouse(void *delegate, void *view) {
+    on_scroll(RB_QSB_MODELHOUSE, delegate, view);
+}
+
+void rb_qsb_hook_dyebase(void *delegate, void *view) {
+    on_scroll(RB_QSB_DYEBASE, delegate, view);
+}
+
+void rb_qsb_hook_roomedit(void *delegate, void *view) {
+    on_scroll(RB_QSB_ROOMEDIT, delegate, view);
+}
+
+void rb_qsb_hook_gardenedit(void *delegate, void *view) {
+    on_scroll(RB_QSB_GARDENEDIT, delegate, view);
+}
+
+void rb_qsb_hook_create(void *delegate, void *view) {
+    on_scroll(RB_QSB_CREATE, delegate, view);
+}
+
+void rb_qsb_hook_circleskin(void *delegate, void *view) {
+    on_scroll(RB_QSB_CIRCLESKIN, delegate, view);
 }
 
 static bool shown_on_screen(void *n) {

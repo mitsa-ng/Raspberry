@@ -66,7 +66,9 @@ Raspberry makes only these compatibility changes:
 
 Optional quality-of-life patches, on by default (`--qol none` turns them off; see [docs/qol.md](docs/qol.md)):
 
-- **Shop page bar.** The Interior, Fashion and Face shops get the Closet's draggable `CURRENT/LAST` page bar, so you can jump straight to a page instead of swiping through every one.
+- **Shop page bar.** The Interior, Fashion, Face, Minipet and Remodeling shops, the Model House, the Dye shop's base-item shop, the Room Edit and Garden Edit item lists, avatar creation's option picker and the Circle Skin Shop get the Closet's draggable `CURRENT/LAST` page bar, so you can jump straight to a page instead of swiping through every one.
+
+Optional install identity: `--application-id <id>` (Android) and `--bundle-id <id>` (iOS) give the patched app its own ID, so it installs next to an original LINE PLAY and keeps its data separate (players download the game data and sign in again). See [docs/usage.md](docs/usage.md).
 
 Verified so far:
 

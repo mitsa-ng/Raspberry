@@ -115,6 +115,21 @@ static void test_config(void) {
     check(!rb_validate("cherry.example.org", big, &cfg), "port 65536");
     check(rb_validate("cherry.example.org", id, &cfg), "restore after reject");
     check(!rb_validate("bad host", id, &cfg) && cfg.host[0] == '\0', "reject clears");
+    {
+        char cdn[RB_HOST_MAX + 1];
+        memset(cdn, 'x', sizeof cdn);
+        check(rb_validate_cdn("CDN.Example.ORG", cdn) && strcmp(cdn, "cdn.example.org") == 0, "valid cdn");
+        check(!rb_validate_cdn("", cdn) && cdn[0] == '\0', "empty cdn");
+        check(!rb_validate_cdn(NULL, cdn), "null cdn");
+        check(!rb_validate_cdn("203.0.113.10", cdn), "ip cdn rejected");
+        check(!rb_validate_cdn("198.18.0.1", cdn), "marker cdn rejected");
+        check(!rb_validate_cdn("127.1", cdn), "numeric cdn rejected");
+        check(!rb_validate_cdn("cdn.example.org.", cdn), "trailing dot cdn rejected");
+        check(!rb_validate_cdn("https://cdn.example.org", cdn), "url cdn rejected");
+        check(!rb_validate_cdn("play-static.line-scdn.net", cdn), "line static cdn rejected");
+        check(!rb_validate_cdn("obs.line-apps.com", cdn), "line obs cdn rejected");
+        check(!rb_validate_cdn("lan3rd.line.me", cdn), "line exact cdn rejected");
+    }
 }
 
 static void test_rewrite(void) {

@@ -264,6 +264,18 @@ if command -v xcrun >/dev/null 2>&1; then
             -o "$tmp/RBSocketRouter-ios15.o" ||
             fail 'cross-compile RBSocketRouter for arm64 iOS 15'
 
+        xcrun --sdk iphoneos clang -target arm64-apple-ios15.0 \
+            -isysroot "$sdk" -std=c11 -Wall -Wextra -Werror \
+            -I"$root/native" -c "$root/native/curl_tuning.c" \
+            -o "$tmp/curl_tuning-ios15.o" ||
+            fail 'cross-compile curl_tuning C core for arm64 iOS 15'
+
+        xcrun --sdk iphoneos clang -target arm64-apple-ios15.0 \
+            -isysroot "$sdk" -std=c11 -Wall -Wextra -Werror \
+            -I"$root/ios" -I"$root/native" -c "$root/ios/RBCurlTuning.c" \
+            -o "$tmp/RBCurlTuning-ios15.o" ||
+            fail 'cross-compile RBCurlTuning for arm64 iOS 15'
+
         for source in RBEndpoint RBURLRewrite RBWebURLRouter RBAuthAttempt RBAuthBrowserSession \
             RBAuthExchangeClient RBAuthFlowCoordinator RBAuthStore \
             RBAuthGuestCredentialGate RBAuthSignInSessionController \

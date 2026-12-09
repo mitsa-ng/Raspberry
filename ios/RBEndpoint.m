@@ -16,7 +16,8 @@ enum { RBEndpointMaxFileBytes = 4096u };
     rb_config _config;
 }
 
-- (instancetype)initWithConfig:(const rb_config *)config;
+- (instancetype)initWithConfig:(const rb_config *)config
+                       cdnHost:(const char * _Nullable)cdnHost;
 
 @end
 
@@ -216,6 +217,21 @@ static NSInteger RBPortIndex(NSString *key) {
         return nil;
     }
 
+    char cdnBuffer[RB_HOST_MAX + 1];
+    cdnBuffer[0] = '\0';
+    id rawCDN = top[@"cdn"];
+    if (rawCDN != nil) {
+        char rawCDNInput[RB_HOST_MAX + 1];
+        if (![rawCDN isKindOfClass:[NSString class]] ||
+            !RBASCIIString((NSString *)rawCDN, rawCDNInput, sizeof rawCDNInput, RB_HOST_MAX) ||
+            !rb_validate_cdn(rawCDNInput, cdnBuffer)) {
+            if (error != NULL) {
+                *error = RBMakeError(RBEndpointErrorCDNInvalid, @"descriptor: cdn invalid");
+            }
+            return nil;
+        }
+    }
+
     rb_config config;
     if (!rb_validate(rawHostBuffer, ports, &config)) {
         if (error != NULL) {
@@ -223,7 +239,8 @@ static NSInteger RBPortIndex(NSString *key) {
         }
         return nil;
     }
-    return [[self alloc] initWithConfig:&config];
+    return [[self alloc] initWithConfig:&config
+                                cdnHost:(cdnBuffer[0] != '\0' ? cdnBuffer : NULL)];
 }
 
 + (nullable instancetype)endpointFromFileURL:(nullable NSURL *)fileURL
@@ -307,11 +324,15 @@ static NSInteger RBPortIndex(NSString *key) {
     return [self endpointWithJSONData:data error:error];
 }
 
-- (instancetype)initWithConfig:(const rb_config *)config {
+- (instancetype)initWithConfig:(const rb_config *)config
+                       cdnHost:(const char * _Nullable)cdnHost {
     self = [super init];
     if (self != nil) {
         _config = *config;
         _host = [[NSString alloc] initWithUTF8String:_config.host];
+        if (cdnHost != NULL && cdnHost[0] != '\0') {
+            _cdnHost = [[NSString alloc] initWithUTF8String:cdnHost];
+        }
         if (_config.ports[1] == 443) {
             _httpsOrigin = [NSString stringWithFormat:@"https://%@", _host];
         } else {

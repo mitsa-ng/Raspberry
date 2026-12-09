@@ -15,10 +15,12 @@ const maxBytes = 64 << 10
 
 // Descriptor is a validated v1 endpoint. Ports always contains the four
 // original client ports; a missing key was filled with identity.
+// CDN is an optional DNS hostname for direct static-asset HTTPS routing on port 443.
 type Descriptor struct {
 	V     int         `json:"v"`
 	Host  string      `json:"host"`
 	Ports map[int]int `json:"ports"`
+	CDN   string      `json:"cdn,omitempty"`
 }
 
 // MapPort returns the endpoint port for a client destination port.
@@ -85,7 +87,19 @@ func Parse(b []byte) (Descriptor, error) {
 			ports[orig] = p
 		}
 	}
-	return Descriptor{V: 1, Host: canon, Ports: ports}, nil
+	cdn := ""
+	if rawCDN, ok := top["cdn"]; ok {
+		s, ok := rawCDN.(string)
+		if !ok {
+			return Descriptor{}, errDesc("cdn invalid")
+		}
+		canonCDN, ok := CanonicalCDNHost(s)
+		if !ok {
+			return Descriptor{}, errDesc("cdn invalid")
+		}
+		cdn = canonCDN
+	}
+	return Descriptor{V: 1, Host: canon, Ports: ports, CDN: cdn}, nil
 }
 
 func errDesc(msg string) error {
@@ -232,6 +246,49 @@ func canonicalIPv4(s string) (string, bool) {
 		return "", false
 	}
 	return fmt.Sprintf("%d.%d.%d.%d", b[0], b[1], b[2], b[3]), true
+}
+
+// CanonicalCDNHost validates an optional static-CDN DNS hostname (not an IP
+// literal and not in Raspberry's LINE redirect host set).
+func CanonicalCDNHost(s string) (string, bool) {
+	if s == "" || len(s) > 253 {
+		return "", false
+	}
+	for _, r := range s {
+		if r > 127 || r < 0x21 {
+			return "", false
+		}
+	}
+	if strings.ContainsAny(s, ":/\\@?#") {
+		return "", false
+	}
+	if numericAddress(s) || !validDNS(s) {
+		return "", false
+	}
+	lower := strings.ToLower(s)
+	if isRedirectedLineHost(lower) {
+		return "", false
+	}
+	return lower, true
+}
+
+func isRedirectedLineHost(lower string) bool {
+	switch lower {
+	case "ads.play.naver.jp", "lan3rd.line.me", "terms.line.me", "notice2.line.me", "help2.line.me":
+		return true
+	}
+	for _, suffix := range []string{
+		"play.naver.jp",
+		"play.naver.net",
+		"line-scdn.net",
+		"line-apps.com",
+		"line.naver.jp",
+	} {
+		if lower == suffix || strings.HasSuffix(lower, "."+suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 func validDNS(s string) bool {

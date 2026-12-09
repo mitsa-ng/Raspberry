@@ -19,6 +19,7 @@ typedef NS_ENUM(NSInteger, RBEndpointErrorCode) {
     RBEndpointErrorPortsInvalid,
     RBEndpointErrorPortKeyNotAllowed,
     RBEndpointErrorPortOutOfRange,
+    RBEndpointErrorCDNInvalid,
     RBEndpointErrorUnreadable,
 };
 
@@ -26,6 +27,8 @@ typedef NS_ENUM(NSInteger, RBEndpointErrorCode) {
 @interface RBEndpoint : NSObject <NSCopying>
 
 @property(nonatomic, copy, readonly) NSString *host;
+/// Optional canonical static-CDN DNS host (nil when omitted).
+@property(nonatomic, copy, readonly, nullable) NSString *cdnHost;
 /// HTTPS origin uses the mapped 443 port when it is not the default 443.
 @property(nonatomic, copy, readonly) NSString *httpsOrigin;
 

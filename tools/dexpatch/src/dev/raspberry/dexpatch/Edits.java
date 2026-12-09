@@ -21,6 +21,7 @@ import com.android.tools.smali.dexlib2.iface.instruction.RegisterRangeInstructio
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction;
 import com.android.tools.smali.dexlib2.iface.instruction.TwoRegisterInstruction;
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference;
+import com.android.tools.smali.dexlib2.iface.reference.StringReference;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -69,8 +70,59 @@ final class Edits {
                     prefixNoticePrepare(impl);
             case "Lcom/nhnarts/ArtsEditTextLayout;->dispatchDraw(Landroid/graphics/Canvas;)V" ->
                     rewriteEditTextClip(impl);
-            default -> null;
+            default -> fileProvider(impl);
         };
+    }
+
+    /** Stock FileProvider authority. Every exact const-string of it gets a runtime package-based value. */
+    static final String STOCK_FILE_PROVIDER = "jp.naver.lineplay.android.provider";
+
+    /**
+     * After each const-string of the stock authority, call Raspberry.fileProviderAuthority on the
+     * same register and keep the result there. Null when the method has no such constant.
+     */
+    static MethodImplementation fileProvider(MethodImplementation orig) {
+        if (countFileProviderSites(orig) == 0) {
+            return null;
+        }
+        MutableMethodImplementation impl = new MutableMethodImplementation(orig);
+        List<BuilderInstruction> snapshot = new ArrayList<>(impl.getInstructions());
+        // Highest index first: an insert after index i does not move the constants still to visit.
+        for (int i = snapshot.size() - 1; i >= 0; i--) {
+            BuilderInstruction insn = snapshot.get(i);
+            if (!isStockAuthorityConst(insn)) {
+                continue;
+            }
+            int reg = ((OneRegisterInstruction) insn).getRegisterA();
+            impl.addInstruction(i + 1, reg <= 15
+                    ? Refs.invoke(Opcode.INVOKE_STATIC, Refs.FILE_PROVIDER_AUTHORITY, reg)
+                    : Refs.invokeRange(Opcode.INVOKE_STATIC_RANGE, reg, 1, Refs.FILE_PROVIDER_AUTHORITY));
+            impl.addInstruction(i + 2, Refs.moveResultObj(reg));
+        }
+        return stripDebug(impl);
+    }
+
+    static boolean isStockAuthorityConst(Instruction insn) {
+        return (insn.getOpcode() == Opcode.CONST_STRING || insn.getOpcode() == Opcode.CONST_STRING_JUMBO)
+                && insn instanceof OneRegisterInstruction
+                && insn instanceof ReferenceInstruction ri
+                && ri.getReference() instanceof StringReference s
+                && STOCK_FILE_PROVIDER.equals(s.getString());
+    }
+
+    static boolean isFileProviderCall(Instruction insn) {
+        return insn instanceof ReferenceInstruction ri
+                && Refs.refText(ri.getReference()).equals(Refs.refText(Refs.FILE_PROVIDER_AUTHORITY));
+    }
+
+    static int countFileProviderSites(MethodImplementation impl) {
+        int n = 0;
+        for (Instruction insn : impl.getInstructions()) {
+            if (isStockAuthorityConst(insn)) {
+                n++;
+            }
+        }
+        return n;
     }
 
     /** Replace the body with getContext then helper.deviceUuid. No ANDROID_ID path remains. */

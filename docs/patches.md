@@ -12,20 +12,20 @@ The combined build replaces `classes3.dex` and both `libgame.so` entries, and ad
 
 Re-signing removes obsolete upstream JAR/APK signatures and replaces them with the operator's signatures. `apksigner` also removes the original `stamp-cert-sha256` source-stamp digest; it cannot attest to this new package. ZIP headers/timestamps and alignment are normalized, while retained compressed payloads are copied unchanged. [V] Two private combined signed builds were byte-identical, and their entry/payload comparison matched this inventory. That is packaging evidence, not game acceptance.
 
-## Repackaged-client compatibility check
+## Repackaged-client and rooted-device compatibility check
 
 | Entry | Original SHA-256 | Offset | Expected → replacement |
 | --- | --- | --- | --- |
-| `lib/arm64-v8a/libgame.so` | `d824c3ef72ac1948f3c5a31619879384f4659c9306e6f5a1b04793334e795b04` | `0x2f98021` | `00` → `f8` |
-| `lib/armeabi-v7a/libgame.so` | `8eadba34f30f971188f54010b9dcb5217f1000d2073911fed421edc646473ca7` | `0x13dc502` | `39` → `19` |
+| `lib/arm64-v8a/libgame.so` | `d824c3ef72ac1948f3c5a31619879384f4659c9306e6f5a1b04793334e795b04` | `0x2f9801f`, `0x2f98021` | `00` → `f8` (state 4), `00` → `f8` (state 6) |
+| `lib/armeabi-v7a/libgame.so` | `8eadba34f30f971188f54010b9dcb5217f1000d2073911fed421edc646473ca7` | `0x13dc502` | `39` → `11` |
 
-**Evidence:** static-confirmed in `NaExceptionManager::IsAirArmorStateNormal`. arm64 uses a signed jump-table byte indexed by state minus one; only state 6's entry changes to the normal branch. ARMv7 uses an abnormal-state bitmask; the edit clears only state 6's bit, changing `0x339` to `0x319`.
+**Evidence:** static-confirmed in `NaExceptionManager::IsAirArmorStateNormal`. arm64 uses a signed jump-table byte indexed by state minus one; states 4 (`ROOTING` / `[AA-004]`, added 2026-12-02 by owner decision) and 6 (`REPACKAGED` / `[AA-006]`) change to the normal branch. ARMv7 uses an abnormal-state bitmask; the edit clears bits 3 (state 4) and 5 (state 6), changing `0x339` to `0x311`.
 
-**Why:** let a player install their own re-signed copy while leaving every other compatibility state unchanged. States 1, 4, 5, 9 and 10 remain abnormal; this is not a blanket return-true change. `libm0vie.so` is untouched.
+**Why:** let players run their re-signed copy on both non-rooted and rooted Android devices (including rooted emulators) while leaving every other compatibility state unchanged. States 1, 5, 9 and 10 remain abnormal; this is not a blanket return-true change. `libm0vie.so` is untouched.
 
-**Verify:** require the original library hash and expected bytes, check every modeled state before/after, then run the re-signed client without Frida, Xposed, or ptrace. A ten-minute login/Garden/menu/Square session without the compatibility dialog is still required.
+**Verify:** require the original library hash and expected bytes, check every modeled state 1..10 before/after on both ABIs (`TestAirArmorStateModel`), then run the re-signed client without Frida, Xposed, or ptrace.
 
-**Risk:** the packed companion library may perform additional file checks. A static byte change alone does not prove successful startup or identify the callback a re-signed APK will actually produce.
+**Risk:** the packed companion library may perform additional file checks. A static byte change alone does not prove successful startup or identify the callback a rooted device will actually produce.
 
 ## Scene-ready guest transport after Discord
 
@@ -66,6 +66,8 @@ Android equivalent re-auth covers the four closed session/auth reset triggers wi
 Own code: `libraspberry.so`, loaded after `libgame` and before the Cocos renderer initializes. Patch only libgame's GOT slots for `getaddrinfo`, `gethostbyname`, `connect` and `sendto`; do not hook protection, browser or LINE-encryption libraries.
 
 **Vendor GOT bindings (2026-11-27):** on a Samsung SM-G965F (Android 10, native arm64), a GOT slot did not equal `dlsym(libc, sym)`. The strict check logged `install got` and the app exited before the game started. A mismatched slot is now accepted only when its pointer is outside libgame and in a mapped, executable, non-writable region (`R-X` or execute-only `--x`; v2 accepts execute-only). In that case the hook chains to the existing binding instead of libc and logs `got external slot=<n> lib=<path>`. Every other case still fails closed with `got mismatch slot=… lib=…`. v1 still failed on the S9+ with `got mismatch slot=2 … prot=4 lib=/system/lib64/libTcpOptimizer.mobiledata.samsung.so`: Samsung's TCP optimizer takes over `connect`, and Android 10 maps it execute-only. [V supplied log + host gate; v1 user-verified no regression on AVD Raspberry 2026-11-27; v2 user-verified on the SM-G965F 2026-11-27 (the player confirms the game works); SM-G955N/Android 9 unreported]
+
+**32-bit `armeabi-v7a` ELF compatibility & GOT diagnostics (2026-12-02):** `scripts/build-native.ps1` now restricts `-Wl,-z,max-page-size=16384` to `arm64-v8a`; `armeabi-v7a` builds with standard 4 KB segment alignment (`p_align=0x1000`) and `-Wl,--hash-style=both` (`DT_HASH` + `DT_GNU_HASH`) for Android 7.1 / 32-bit translator compatibility (e.g. BlueStacks 5 `Nougat32`). `native/hook.c` (`install_slots`) emits fixed stage labels (`got pagesize`, `got libc`, `got dlsym`, `got load`, `got page-overflow`, `got span`, `got prot`) on failure without relaxing any check.
 
 For an allowlisted game hostname, resolve the configured endpoint and return an internal marker address. Only that marker is translated to the endpoint and mapped port at the socket boundary. Matching the endpoint IP itself is unsafe: unrelated destinations may share it. Keep the original URI hostname for Host/SNI. Fail closed when endpoint resolution or hook installation fails.
 
@@ -133,6 +135,107 @@ The SDK can retain still-valid old notices after a successful response, so routi
 - **Change:** a same-width swap in `classes3.dex` `ArtsEditTextLayout.dispatchDraw`: `Canvas.clipPath(Path)` becomes `Raspberry.clipEditText(Canvas, Path)`. The helper does `clipRect` with the path's left/top/right bounds and an unbounded bottom. Registers, try/catch range and branches are unchanged. With a soft keyboard, the dropped band is under the keyboard, so phones look the same.
 - **Verify:** dexpatch selftest `editTextClip` (synthetic stock shape, single-instruction diff, same try rows). Real baseline `verify ok classes=8438 untouched=56282 edited=20`. On a device, open chat with a hardware keyboard and no soft keyboard, and confirm typed text appears in the field. **User-verified 2026-11-28:** a reporting emulator player (emulator unknown) now sees typed text.
 - **Risk:** a field near the bottom may draw text slightly into the area below it instead of being clipped. The top header clip is kept.
+
+## Android Custom Tabs browser preference (2026-12-02)
+
+- **Why:** on devices or emulators where a WebView-only browser (e.g. LineageOS Jelly, XBrowser) is the system default, `CustomTabsIntent.launchUrl` falls back to that browser, which can stall Discord OAuth or mishandle the `raspberry://auth` return even when Chrome or another Custom Tabs browser is installed.
+- **Change:** `dev.raspberry.core.BrowserPicker` selects a browser package from those that handle `ACTION_VIEW` + `CATEGORY_BROWSABLE` `https://` and expose `android.support.customtabs.action.CustomTabsService` (already visible under the stock manifest's `<queries>` `https` rule). It respects the user's default browser when that browser supports Custom Tabs; otherwise it prefers Chrome or another known Custom Tabs browser, falling back to the first Custom Tabs-capable package, and finally to the stock `CustomTabsIntent` / `ACTION_VIEW` path if none exist. `Raspberry.openBrowser` applies the selected package to `CustomTabsIntent.intent` before `launchUrl`.
+- **Verify:** `CoreTest.browserPicker()` covers default respect, Chrome/known-browser preference over WebView defaults, generic Custom Tabs fallback, and null/empty/resolver (`android`) filtering.
+
+## Android supplemental root CAs for Raspberry HTTPS (2026-12-02)
+
+- **Why:** Android 6.0 and 7.0 (API 23–24; `minSdk` is 23) lack `ISRG Root X1`/`X2` and Let's Encrypt's Generation Y roots (`Root YR`/`Root YE`), so `POST /auth/v1/exchange` and routed HTTPS notice requests fail TLS verification against Let's Encrypt servers. In addition, Google Trust Services' GlobalSign cross-sign for `GTS Root R1` expires on 2028-01-28, after which Android 6–9 need `GTS Root R1` directly.
+- **Change:** pure Java 8 `dev.raspberry.core.BundledRoots` and `dev.raspberry.core.CombinedTrustManager` in `classes5.dex` (no manifest, resource, or `classes3.dex` edits; compatible with API 23 without `X509ExtendedTrustManager` or `java.util.Base64`). `Raspberry.httpsFactory` wires this combined `X509TrustManager` (plus Android `X509TrustManagerExtensions` host-chain bridging when available) onto Raspberry's own HTTPS connections (`postExchange` and routed HTTPS `openNoticeConnection`), checking the Android system trust store **first** and falling back to the 8 fingerprint-verified bundled roots only when the system store rejects the chain. Hostname verification (`HttpsURLConnection`'s default `HostnameVerifier`) and optional `--dev-pin-sha256` checks remain enforced; client authentication is always rejected; unrelated connections are untouched.
+- **Bundled roots (DER SHA-256 verified at load time and in host tests):**
+  - `isrg-root-x1` (`ISRG Root X1`): `96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6`
+  - `isrg-root-x2` (`ISRG Root X2`): `69729b8e15a86efc177a57afb7171dfc64add28c2fca8cf1507e34453ccb1470`
+  - `isrg-root-yr` (`Root YR`): `e57b7e6f150c419102e8d5c055729ff967b9d1a829bf00cec89ca604ebf4a86f`
+  - `isrg-root-ye` (`Root YE`): `e14ffcad5b0025731006caa43a121a22d8e9700f4fb9cf852f02a708aa5d5666`
+  - `gts-root-r1` (`GTS Root R1`): `d947432abde7b7fa90fc2e6b59101b1280e0e1c7e4e40fa3c6887fff57a7f4cf`
+  - `gts-root-r2` (`GTS Root R2`): `8d25cd97229dbf70356bda4eb3cc734031e24cf00fafcfd32dc76eb5841c7ea8`
+  - `gts-root-r3` (`GTS Root R3`): `34d8a73ee208d9bcdb0d956520934b4e40e69482596e8b6f73c8426b010a6f48`
+  - `gts-root-r4` (`GTS Root R4`): `349dfa4058c5e263123b398ae795573c4e1313c83fe68f93556cd5e8031b3c7d`
+- **Verify:** `CoreTest.bundledRootsAndTrust()` checks all 8 self-signatures, CA constraints, validity dates, exact SHA-256 digests, tamper rejection, system-first ordering, bundled fallback, unrelated-CA fail-closed rejection, host-chain checking, and leaf pin enforcement. A host JVM live probe with an empty primary trust manager passed HTTP 200 against `valid-isrgrootx1`/`valid.x1`, `valid-isrgrootx2`/`valid.x2`, `valid.yr`, `valid.ye.test-certs.letsencrypt.org`, `pki.goog`, and `good.gtsr{1..4}.demosite.pki.goog` while rejecting expired, self-signed, and unrelated-CA endpoints. Real Android 6.0/7.0 (API 23/24) device verification remains open.
+- **Limit:** this covers Raspberry's own Java HTTPS connections only; the browser leg (`start` / handoff page) still depends on the device browser's own trust store.
+
+## Square map-load timeout and corrupt-pack recovery (2026-12-02)
+
+- **Symptom:** entering a Square can show string 9117 (`"Square map file not found."` / `WORLD_ENTER_MAPFILE_ERROR`) either when map decompression/parsing takes longer than 5.0 seconds on slower devices or when a cached `<writable>/world/<map>.mworldpack` is missing or truncated/corrupt.
+- **Part 1 — raise timeout `5.0 s → 30.0 s` (offline binary edit, Android & iOS):**
+  - Android `arm64-v8a` (`patches/libgame-arm64.tbl`): `0x18d7814` `0190221e` → `01d0271e` (`FMOV S1, #5.0` → `#30.0` in `NaLogicWorldMap::Update`).
+  - Android `armeabi-v7a` (`patches/libgame-armv7.tbl`): `0x10b55cc` `f1ee047a` → `f3ee0e7a` (`VMOV.F32 S15, #5.0` → `#30.0` in `NaLogicWorldMap::Update`).
+  - iOS `arm64` (`internal/ipa/map_timeout.go`): RVA `0xe32fbc` `0x1e229001` → `0x1e27d001` (`FMOV S1, #5.0` → `#30.0`), guarded by a 12-word window (`0xe32fa8..0xe32fd8`) including `BL SendMapLoadComplete`.
+- **Part 2 — self-heal corrupt/missing `.mworldpack` (runtime vtable hooks, Android & iOS):**
+  - Shared C11 core (`native/map_recovery.{h,c}`, host-tested in `native/map_recovery_test.c`) plus Android RELRO hooks (`native/map_recovery_android.c`, both ABIs, installed non-fatally in `Raspberry.afterGameLoad`) and iOS `__DATA,__const` vtable hooks (`ios/RBMapRecovery.{h,c}`, installed non-fatally in `RBRaspberryRuntime.m` with `Library/Caches`).
+  - Hooks two immediate-failure paths: `MpManager::LoadWorld` (when `m_basePath` ends in `/world/` and the stock call returns `0`, leaving `/garden/` and `/circle/` untouched) and `NaWorldManager::MsgProc`'s `SbListener` thunk (when `SbMessage` id `12228` carries error `12328` `WORLD_ENTER_MAPFILE_ERROR`). Slow timeout failures (msg `12222`) do **not** trigger recovery.
+  - On trigger, validates `<stem>` (`[A-Za-z0-9_-]`, no path traversal), removes `<writable>/world/<stem>.mworldpack`, strips only that pack's entry from `<writable>/version/animation_*.ini`, and deletes `<writable>/version/animationlastversion.ini` so the next launch re-runs the animation diff check and re-downloads only the removed pack.
+- **Verify:** `TestSquareMapTimeoutDecoded` (Android both ABIs), `internal/ipa/map_timeout_test.go` (synthetic + real locked iOS executable), `native/map_recovery_test.c`, both-ABI NDK builds, and arm64 clang `-Wall -Wextra -Werror` check of `ios/RBMapRecovery.c`. iOS runtime dylib build and physical-device Square recovery test remain to be run on macOS.
+
+## Optional app display-name rename (`--rename`, 2026-12-02)
+
+- **Android (`internal/patch/manifest.go`):** when `--rename <name>` is passed to `raspberry patch`, `PatchManifest` rewrites `android:label` on `<application>` and `jp.naver.lineplay.android.GateWay` from `@0x7f120020` to a direct string-pool entry without touching `resources.arsc` or changing `package` (`jp.naver.lineplay.android`). Omitting `--rename` produces byte-identical output to the stock label.
+- **iOS (`internal/ipa/identity.go`):** when `--rename <name>` is passed to `raspberry ipa patch`, `patchInfoPlist` updates `CFBundleDisplayName` and `CFBundleName` in `Info.plist`, and `patchInfoPlistStrings` decodes all six binary-plist `*.lproj/InfoPlist.strings` (`Base`, `en`, `ja`, `ko`, `th`, `zh-Hant`), replaces `CFBundleDisplayName` while keeping every localized `NS*UsageDescription` entry intact, and encodes deterministic UTF-8 XML plists. `CFBundleIdentifier` (`jp.naver.lineplay`) is untouched so in-place upgrades remain intact.
+- **Verify:** `internal/patch/manifest_test.go` (synthetic + real locked `AndroidManifest.xml`), `internal/ipa/identity_test.go` (synthetic + real locked baseline IPA `Info.plist` and all 6 `InfoPlist.strings` + full deterministic `BuildPackageWithOptions`), and CLI flag validation in `cmd/raspberry/{patch,ipa}_test.go`. Android `--rename "Cherry PLAY"` verified with `aapt2 dump badging` (all locales updated, stock package ID kept) and in-place install/launch on AVD `Raspberry`.
+
+## Direct static-CDN host, download concurrency, and high-RTT libcurl tuning (2026-12-05)
+
+Fulfills Cherry CONTRACT §10 (2026-12-04 & 2026-12-05) on Android (`arm64-v8a` + `armeabi-v7a`) and iOS (`arm64`) with zero hard-coded operator hostnames:
+
+- **1. Optional direct static-CDN host (`--cdn-host <dns>`, `"cdn"` in `endpoint.json`):**
+  - Descriptor field `"cdn"` is optional and omitted from JSON when unset (leaving single-endpoint builds byte-identical). Accepts only a strict lowercase DNS hostname (rejects IPv4/numeric literals and any host in Raspberry's LINE redirect set). Validated across Go (`internal/descriptor`), Java (`dev.raspberry.core.Descriptor`), C (`native/endpoint.{h,c}` `rb_validate_cdn`), and Objective-C (`ios/RBEndpoint.{h,m}`).
+  - Shared C11 URL rewriter (`native/curl_tuning.{h,c}`, host-tested in `native/curl_tuning_test.c`) rewrites only read-only static `GET` URLs on `play-static.line-scdn.net`, `play-static.line-apps.com`, and `obs.line-scdn.net` (`http://` or `https://` on default ports `80`/`443`) to `https://<cdn-host><tail>` on port 443, preserving path and query verbatim (including iOS `/img/read/...`). Never rewrites `obs.line-apps.com` (authenticated `POST` uploads), API/session/gateway/notice/web hosts, or upload headers/boundaries/encoding. Paths starting `/notice/` or `/img/read/notice/` (`checkresource2.json`, `notice.json2`) also stay on the endpoint (Cherry CONTRACT §10 2026-12-05 ~04:10): Cherry's server-full popup matches the `notice.json2` client address with the `setInitConf` address, and a dual-stack client reaches the CDN over IPv6 but the endpoint over IPv4.
+  - Because `<cdn-host>` is outside the LINE redirect set, libcurl connects directly to `<cdn-host>:443` via normal DNS with `SNI = <cdn-host>` and `Host: <cdn-host>`, eliminating 302 redirect round trips on static assets.
+- **2. Parallel download concurrency `8 → 32` (offline binary edits; `ADICMDThread` stays `1`):**
+  - Raises `ADIManager`'s download pool / `CHttpDownloader` concurrency limit from `8` to `32`:
+    - Android `arm64-v8a` (`patches/libgame-arm64.tbl`): `0x2a09014` `mov w2, #8` → `#32`.
+    - Android `armeabi-v7a` (`patches/libgame-armv7.tbl`): `0x1929ea4` `movs r3, #8` → `#32`.
+    - iOS `arm64` (`internal/ipa/curl_tuning.go`): RVA `0x17a98c4` `mov w8, #8` → `#32`.
+  - Static IDA audit of `ADIManager` and `NaDispatcher*` confirms `ADICMDThread` must stay at `1`: callers such as `NaDiaryProfileEditView::SubmitChanges` (`0x1e13ff4`) enqueue dependent writes + read (`ReqAvatarProfileUpdateWithAvatarID` → `ReqDiaryProfileSave` → `ReqDiaryProfilePhotoSave` → `UpdateMyInfo`) in one frame relying on FIFO order, and LINE PLAY uses `GET` for some mutating RPCs and `POST` for some read-only queries.
+- **3. High-RTT libcurl timeouts, DNS cache TTL, and `Expect: 100-continue` suppression:**
+  - Offline constant edits across all three binaries (guarded by surrounding instruction windows):
+    - `ADIGetRequest::_BeginCall` static low-speed timeout `2 s → 15 s`: Android arm64 `0x2a0409c`, ARMv7 `0x192788a`, iOS `0x17a3a7c`.
+    - `ADIRequest::ADIRequest` default low-speed timeout `5 s → 15 s`: Android arm64 `0x2a05738`, ARMv7 `0x1928314`, iOS `0x179ce58`.
+    - `ADIRequest::_BeginCall` `CURLOPT_CONNECTTIMEOUT` `5 s → 15 s`: Android arm64 `0x2a05128`, ARMv7 `0x1928024`, iOS `0x179d0b4`.
+    - `ADIRequest::_BeginCall` `CURLOPT_DNS_CACHE_TIMEOUT` `5 s → 240 s`: Android arm64 `0x2a05134`, ARMv7 `0x192802c`, iOS `0x179d0c0` (`240` fits Thumb 8-bit `movs` and sits cleanly in `120–300 s`).
+  - Runtime non-fatal vtable hooks (`native/curl_tuning_android.c` RELRO hooks on both ABIs; `ios/RBCurlTuning.{h,c}` `__DATA,__const` hooks on iOS) intercept `ADIGetRequest::_BeginCall` (applies `CURLOPT_URL` rewrite after stock `_BeginCall` succeeds, leaving `ADIRequest::m_strURL` intact for `ADIManager` deduplication) and `ADIPostRequest::_BeginCall` / `ADIPutRequest::_BeginCall` (appends `"Expect:"` via `curl_slist_append` + `CurlWrapper::ApplyHeader` because `CurlWrapper::InitHeaderList` omits `": "` on empty values; `CurlWrapper::ClearHeaderList` frees it cleanly). Never logs the operator's CDN hostname (`cdn=0|1` only).
+- **Verify:** `native/curl_tuning_test.c`, `native/endpoint_test.c`, `internal/descriptor/descriptor_test.go`, `cmd/raspberry/{patch,ipa}_test.go`, `android/host-test` (`CoreTest`), `internal/patch/guest_autoentry_table_test.go::TestCurlTuningAndConcurrencyDecoded`, `internal/ipa/curl_tuning_test.go` (synthetic + real locked iOS executable), both-ABI NDK builds + `llvm-objdump` disassembly of patched ARM64/ARMv7 sites, arm64 clang `-Wall -Wextra -Werror -fsyntax-only` check of `ios/RBCurlTuning.c`, `scripts/gate.ps1`, and uncached `go test -race -count=1 ./...` all pass. Device/macOS runtime verification remains pending.
+
+## Item-name lookups outside the one-thread API queue (2026-12-07)
+
+- **Problem (Cherry CONTRACT §10, 2026-12-07 ~19:00):** the client posts one `POST /v4/items/{dress,room}/some` per item it draws, through `ADIManager::SendCommand`. That pool (`ADICMDThread`) has one thread, so after a fast scroll a purchase, save or tab switch waits for every queued lookup, one round trip each.
+- **Change:** in `NaDispatcherInventory::ReqItemInfoWithType`, the only sender of these lookups, `BL SendCommand` becomes a call to a small stub. The stub appends `?i=<item code>` to the request's URL and tail-calls `ADIManager::SendDownload` (the 32-thread download pool). Method, body, headers and reply handling are unchanged. `ADICMDThread` stays at 1 and every other command keeps its order.
+- **Why one stub:** `SendDownload` refuses a request whose full URL is in flight or waiting in the event queue, and all stock lookups share two URLs. Without the suffix nearly all would be dropped and names would stay empty. With it, only a duplicate lookup of the same item is dropped; the running one answers every waiter, and the caller already frees a refused request. The two parts cannot be applied separately.
+- **`<item code>`** is the string the request body already carries (`SbItemTable::GetStrIdx`: letters and digits), read from the caller's frame, so no number formatting is needed.
+
+| | Android arm64 | Android ARMv7 | iOS arm64 (RVA) |
+| --- | --- | --- | --- |
+| `ReqItemInfoWithType` | `0x1bc418c` | `0x12007bc` | `0xecb50c` |
+| Patched call | `0x1bc4338` | `0x12008bc` | `0xecb674` |
+| Stub | `0x2a078e4` (48 B) | `0x1929158` (36 B) | `0x3b80` (56 B) |
+| Item code string | `x29+0x60` | `r9` | `x29-0x38` (libc++ short or long) |
+| Request URL | `+0x10` | `+0x08` | `+0x10` |
+| `SendCommand` | `0x2a09650` | `0x19296a0` | `0x17aa618` |
+| `SendDownload` | `0x2a093d4` | `0x192a7f4` | `0x17aa37c` |
+
+- **Stub location:** Android uses the start of `ADI::Buffer::CodeTest()`, a leftover developer test with no branch, relocation or pointer to it in either library (only its `.dynsym` entry). iOS uses the zero-filled executable header slack that holds the other resolvers.
+- **CDN:** the lookups are `POST`s to the API host, so the `--cdn-host` rewriter (static `GET`s only) never touches them.
+- **Files:** `patches/libgame-{arm64,armv7}.tbl`, `internal/ipa/item_lookup.go`.
+- **Risk:** the stub has no unwind data of its own, so an out-of-memory exception inside its two string appends ends the app instead of being caught.
+- **Verify:** `TestItemLookupStubDecoded`, `TestItemLookupBranches`, the real-baseline patch tests, and `llvm-objdump` of the patched libraries. Device A/B on AVD Raspberry (2026-12-07, Android arm64, item art wiped and app restarted before each run, about 1,700 files downloaded per run): scroll Accessories for 30 s, then tap Shoes at once. The grid filled after 63.8 s and 61.3 s on the previous build, and after 0.8, 0.7 and 0.6 s with this patch. A purchase right after scrolling finished in about 1.5 s. Item names appeared in check-out, Room Deco and the Interior Shop. ARMv7 and iOS are not device-tested.
+
+## Idle download workers poll every 10 ms (2026-12-07)
+
+- **Problem:** an idle `ADIManager::WorkerSendToDownload` thread wakes every 1 ms to check its queue. With 32 workers instead of the stock 8 this costs CPU and battery even when nothing is downloading.
+- **Change:** `Sleep(1)` → `Sleep(10)` on the empty-queue path only: Android arm64 `0x2a09fa8`, ARMv7 `0x192a60a`, iOS RVA `0x17a9fe4`. A worker that finds work still takes the next item at once. The one-thread API worker is unchanged.
+- **Measured on AVD Raspberry (idle in the Garden, 33 network threads):** about 58 % → 17 % of one core and 19,300 → 4,150 wakeups a second. Scaled from the first figure, the stock 9 threads would use about 16 %. The shop test above still filled in 0.64 s and 0.66 s. Emulator figures overstate a phone's absolute cost.
+
+## OpenSSL thread locks on Android (2026-12-07)
+
+- **Problem:** `libgame.so` contains OpenSSL 1.0.2h, which is thread-safe only when the app sets a locking callback. The stock game never sets one ([S]: `CRYPTO_set_locking_callback` has no caller; `CRYPTO_lock` returns at once when it is unset), yet every `ADIManager` worker uses TLS. The stock client has 8 download workers; Raspberry raised that to 32 on 2026-12-05.
+- **Evidence [V]:** a harness that loads the stock arm64 `libgame.so` and uses its OpenSSL from several threads crashed in 10 of 10 runs without locks (8 and 32 threads) and in 0 of 5 with them (32 threads).
+- **Change:** `native/curl_tuning_android.c` sets a callback backed by `pthread` mutexes before the engine starts its workers, on both ABIs. It is skipped, with a log line, when a symbol is not at its pinned address or a callback is already set. Log: `ssl-locks ok n=41`.
+- **Related crash:** builds without the locks crashed at launch twice on AVD Raspberry (SIGSEGV at a page boundary on a worker thread), once on the previous build and once with only the lookup patch. No usable dump exists, so the link to this defect is likely but not proven. With the locks, 31 launches had no crash.
+- **iOS:** not needed; its libcurl uses SecureTransport.
 
 ## iOS session-reset compatibility (2026-11-21)
 
@@ -209,3 +312,19 @@ This developer-only probe uses the same locked executable and loader dependency 
 - **Limits:** this validates the diagnostic passthrough/header-thunk path only on the existing virtual guest using vphoned re-signing. It is not ordinary provisioning/installd or physical-device acceptance, exception-path stress testing, authentication, routing, request attribution, or a network-timing guarantee.
 
 See [security.md](security.md) for the stock native TLS limitation. These edits do not provide authenticated native transport.
+
+## Optional application / bundle ID (2026-12-05)
+
+Optional identity change, off unless `--application-id` (Android) or `--bundle-id` (iOS) is given. The stock IDs stay otherwise, and a rename alone changes nothing here. The FileProvider call below is the one unconditional part, and with the stock ID it returns the stock authority.
+
+- **Android manifest** (`internal/patch/manifest.go`, `ManifestOptions.ApplicationID`): `<manifest package>`; every `android:authorities` value (10 attributes): an authority under `jp.naver.lineplay.android` moves to the new ID, and any other one is prefixed with it, so `com.facebook.app.FacebookContentProvider…` becomes `<new>.com.facebook.app.FacebookContentProvider…`; the `permission` definition `jp.naver.lineplay.android.permission.C2D_MESSAGE` (`android:name`; the stock manifest has no `uses-permission` of it); any `android:permission`/`readPermission`/`writePermission` with the stock prefix (none in stock); the `cct.jp.naver.lineplay.android` `android:host`. Class names (`android:name` on activities, providers and the application) keep the stock prefix because the code is unchanged.
+- **resources.arsc** (`internal/patch/arsc.go`, `RenameResourcePackage`): the single RES_TABLE_PACKAGE name, 256-byte field, UTF-16LE, must equal the stock package. The entry stays STORED (`apk.Repack` keeps the method). Game Java calls `getResources().getIdentifier(name, type, getPackageName())`, which matches this name.
+- **classes3.dex** (dexpatch `Edits.fileProvider`, unconditional): each exact `const-string "jp.naver.lineplay.android.provider"` is followed by `invoke-static Raspberry.fileProviderAuthority` and `move-result-object` on the same register (`/range` form above v15). Seven sites in six methods: `LinePlay.inviteMail`, `LinePlay.inviteSMS`, `LinePlay$41.run`, `LinePlay$42.run`, `LinePlay$43.run`, and `DiaryImageSelectUtil.takePicture(Activity, int)` (two sites in that one method). `Main.patch` requires exactly `FILE_PROVIDER_SITES` (7) constants and the same number of calls after the rewrite; `verify` repeats the call count.
+- **Android runtime** (`Raspberry.fileProviderAuthority`): returns `app.getPackageName() + ".provider"` when the captured context is non-null, else the stock authority.
+- **iOS Info.plist** (`internal/ipa/identity.go`, `IdentityOptions.BundleID`): `CFBundleIdentifier` anchor `jp.naver.lineplay` replaced once. Build and verification both use `patchInfoPlist`. URL schemes that name `jp.naver.lineplay` stay unchanged.
+
+Why: the stock IDs make the new APK or IPA replace the original in place, so both would run from one container. Duplicate provider authorities or permission names make Android refuse an install beside the original (`INSTALL_FAILED_CONFLICTING_PROVIDER` / `DUPLICATE_PERMISSION`). The resource table name must match `getPackageName()` for `getIdentifier` lookups.
+
+Verify [V host]: `ValidateApplicationID` and `ValidateBundleID` rules; the real stock manifest with the exact counts (package 1, authorities 10, `cct` host 1, C2D permission definition 1, no C2D `uses-permission`); the real stock `resources.arsc` rename (only the name field differs); dexpatch selftest (low, high and jumbo registers; unrelated constant untouched; unedited copy rejected) and `patch` + `verify` on the real classes3 copy (`fileprovider sites=7 calls=7`, `verify ok … fileprovider=7`); the iOS real-baseline IPA build with the new bundle ID. **Device [V, AVD Raspberry, Android 17, 2026-12-05]:** the vanilla APK and a `--application-id dev.raspberry.lineplay` build installed side by side (no conflicting provider or permission), with separate data directories; the new build signed in with Discord, repeated the first-run download, reached the Garden, accepted typed text (resource lookups by package name work) and logged no crash; vanilla still launched afterwards. Not checked at runtime: the FileProvider call sites (diary camera, invite share) and the `raspberry://auth` chooser with two Raspberry builds; iOS `--bundle-id` needs the Mac build and a device.
+
+Risk: a changed ID needs a new first-run download and a new Discord sign-in (the data container is separate); with two Raspberry builds installed Android may ask which app opens `raspberry://auth`; the notification sound URI and push badge still name the stock package (cosmetic); the classes3 method-ID table is at 65,289 of 65,536 after the rewrite (the limit is enforced by the writer, but the headroom is small).

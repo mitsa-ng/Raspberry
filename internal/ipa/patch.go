@@ -503,7 +503,10 @@ func validateBaselineImage(data []byte) error {
 	if err := validateCurlSNIGate(data); err != nil {
 		return err
 	}
-	if err := validateMapLoadTimeout(data); err != nil {
+	if err := validateMapTimeout(data); err != nil {
+		return err
+	}
+	if err := validateCurlTuning(data); err != nil {
 		return err
 	}
 	if !allZero(data[patchLoaderCommandOff:patchFirstTextSection]) {
@@ -870,7 +873,10 @@ func emitAllPatches(prepared []byte) ([]byte, error) {
 	if err := validateCurlSNIGate(prepared); err != nil {
 		return nil, err
 	}
-	if err := validateMapLoadTimeout(prepared); err != nil {
+	if err := validateMapTimeout(prepared); err != nil {
+		return nil, err
+	}
+	if err := validateCurlTuning(prepared); err != nil {
 		return nil, err
 	}
 	if !allZero(prepared[patchLoaderHeaderEnd:patchFirstTextSection]) {
@@ -1030,7 +1036,9 @@ func emitAllPatches(prepared []byte) ([]byte, error) {
 		binary.LittleEndian.PutUint32(out[branch.rva:], reauthBranchWords[i])
 	}
 	binary.LittleEndian.PutUint32(out[curlSNIGateRVA:], curlSNIGatePatchedWord)
-	binary.LittleEndian.PutUint32(out[mapLoadTimeoutRVA:], mapLoadTimeoutPatchedWord)
+	binary.LittleEndian.PutUint32(out[mapTimeoutRVA:], mapTimeoutPatchedWord)
+	emitCurlTuningPatches(out)
+	writeWords(out[itemLookupStubRVA:], itemLookupStubWords)
 
 	if err := verifyPatchOnlyDelta(prepared, out); err != nil {
 		return nil, err
@@ -1142,7 +1150,13 @@ func verifyDecodedInstructions(before, after []byte) error {
 	if err := verifyCurlSNIPatch(before, after); err != nil {
 		return err
 	}
-	if err := verifyMapLoadTimeoutPatch(before, after); err != nil {
+	if err := verifyMapTimeoutPatch(before, after); err != nil {
+		return err
+	}
+	if err := verifyCurlTuningPatches(before, after); err != nil {
+		return err
+	}
+	if err := verifyItemLookupStub(after); err != nil {
 		return err
 	}
 	return nil
@@ -1774,6 +1788,7 @@ func reservedRanges() ([]byteRange, error) {
 		byteRange{checkSessionExportRVA, checkSessionExportRVA + uint64(len(ExportCheckSessionError)) + 1, "checkSession-error export"},
 		byteRange{guestGenerateResolverRVA, guestGenerateResolverRVA + guestGenerateResolverWordCount*4, "guest-generate-error resolver"},
 		byteRange{guestGenerateExportRVA, guestGenerateExportRVA + uint64(len(ExportGuestGenerateError)) + 1, "guest-generate-error export"},
+		byteRange{itemLookupStubRVA, itemLookupStubRVA + uint64(len(itemLookupStubWords))*4, "item-lookup stub"},
 	)
 	return ranges, nil
 }
@@ -1808,8 +1823,9 @@ func patchCallsiteRanges() []byteRange {
 		{guestGenerateErrorTailRVA, guestGenerateErrorTailRVA + 4, "guest/generate error dialog tail"},
 		{gdprLoginReadyCallsiteRVA, gdprLoginReadyCallsiteRVA + 4, "case 10043 GDPR-ready login-ready BL"},
 		{curlSNIGateRVA, curlSNIGateRVA + 4, "curl SecureTransport SNI gate"},
-		{mapLoadTimeoutRVA, mapLoadTimeoutRVA + 4, "Square map-load timeout constant"},
+		{mapTimeoutRVA, mapTimeoutRVA + 4, "Square map-load timeout"},
 	}
+	ranges = append(ranges, curlTuningCallsiteRanges()...)
 	for _, spec := range socketStubSpecs {
 		ranges = append(ranges, byteRange{spec.stubRVA, spec.stubRVA + 4, spec.name + " stub B"})
 	}

@@ -7,6 +7,7 @@ import com.android.tools.smali.dexlib2.iface.DexFile;
 import com.android.tools.smali.dexlib2.iface.Method;
 import com.android.tools.smali.dexlib2.iface.MethodImplementation;
 import com.android.tools.smali.dexlib2.iface.MethodParameter;
+import com.android.tools.smali.dexlib2.iface.instruction.Instruction;
 import com.android.tools.smali.dexlib2.rewriter.DexRewriter;
 import com.android.tools.smali.dexlib2.rewriter.MethodRewriter;
 import com.android.tools.smali.dexlib2.rewriter.Rewriter;
@@ -27,6 +28,12 @@ import java.util.Set;
 public final class Main {
     static final String CLASSES3_SHA = "a2f4a9551f0671f87c22c09f0a9e27e30b6ffe972359511520515cda2c5603f1";
     static final int INDEX_LIMIT = 65536;
+    /**
+     * const-strings of "jp.naver.lineplay.android.provider" in the stock classes3.dex, all in
+     * methods the default edit reaches. Counted on the SHA-locked input with
+     * `Main patch` (the mismatch message prints the count); re-derive only if the input changes.
+     */
+    static final int FILE_PROVIDER_SITES = 7;
 
     public static void main(String[] args) throws Exception {
         if (args.length == 0) {
@@ -52,9 +59,37 @@ public final class Main {
         }
         DexBackedDexFile input = new DexBackedDexFile(null, raw);
         Counts before = Counts.of(input);
+        int sites = countFileProvider(input, false);
+        if (sites != FILE_PROVIDER_SITES) {
+            throw new IllegalStateException("fileprovider sites " + sites + " expected " + FILE_PROVIDER_SITES);
+        }
         DexFile rewritten = new DexRewriter(new Module()).getDexFileRewriter().rewrite(input);
         writeChecked(rewritten, new File(out), before);
+        int calls = countFileProvider(load(out), true);
+        if (calls != sites) {
+            throw new IllegalStateException("fileprovider calls " + calls + " expected " + sites);
+        }
+        System.out.println("fileprovider sites=" + sites + " calls=" + calls);
         System.out.println("patched ok");
+    }
+
+    /** Stock-authority const-strings (calls false) or Raspberry.fileProviderAuthority invocations (calls true). */
+    static int countFileProvider(DexFile dex, boolean calls) {
+        int n = 0;
+        for (ClassDef c : dex.getClasses()) {
+            for (Method m : c.getMethods()) {
+                MethodImplementation impl = m.getImplementation();
+                if (impl == null) {
+                    continue;
+                }
+                for (Instruction insn : impl.getInstructions()) {
+                    if (calls ? Edits.isFileProviderCall(insn) : Edits.isStockAuthorityConst(insn)) {
+                        n++;
+                    }
+                }
+            }
+        }
+        return n;
     }
 
     static void verify(String original, String patched) throws Exception {
@@ -87,7 +122,12 @@ public final class Main {
         if (!right.isEmpty()) {
             throw new IllegalStateException("extra methods " + right.size());
         }
-        System.out.println("verify ok classes=" + classes + " untouched=" + untouched + " edited=" + edited);
+        int sites = countFileProvider(a, false);
+        if (countFileProvider(b, true) != sites) {
+            throw new IllegalStateException("fileprovider calls do not match stock sites " + sites);
+        }
+        System.out.println("verify ok classes=" + classes + " untouched=" + untouched + " edited=" + edited
+                + " fileprovider=" + sites);
     }
 
     static void writeChecked(DexFile dex, File out, Counts before) throws Exception {

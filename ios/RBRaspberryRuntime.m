@@ -22,7 +22,9 @@
 #import "RBNoticeRouteErrorAdapter.h"
 #import "RBWebURLRouter.h"
 
+#include "RBCurlTuning.h"
 #include "RBKeyboardGeometry.h"
+#include "RBMapRecovery.h"
 #include "RBQoLShopScrollBar.h"
 #include "RBSocketRouter.h"
 #include "endpoint.h"
@@ -1489,6 +1491,69 @@ static void RBRaspberryRuntimeInstallKeyboardGeometryGuards(
         keyboard ? 1 : 0, trace ? 1 : 0);
 }
 
+// Non-fatal corrupt Square .mworldpack recovery on immediate 9117 failure.
+static void RBRaspberryRuntimeInstallMapRecovery(
+    const RBRaspberryRuntimeMainImage *mainImage,
+    NSURL * _Nullable rawCachesURL) {
+    if (mainImage == NULL || rawCachesURL == nil || !rawCachesURL.isFileURL) {
+        return;
+    }
+    const char *cachesPath = NULL;
+    @try {
+        cachesPath = rawCachesURL.fileSystemRepresentation;
+    } @catch (id exception) {
+        (void)exception;
+        return;
+    }
+    if (cachesPath == NULL || cachesPath[0] != '/') {
+        return;
+    }
+    rb_ios_map_recovery_image image = {0};
+    if ((mainImage->textInitialProtection & VM_PROT_EXECUTE) != 0 &&
+        mainImage->textVMAddress == RBRaspberryRuntimePreferredImageBase &&
+        (mainImage->dataInitialProtection & (VM_PROT_READ | VM_PROT_WRITE)) ==
+            (VM_PROT_READ | VM_PROT_WRITE) &&
+        mainImage->dataVMAddress >= RBRaspberryRuntimePreferredImageBase) {
+        image.base = (uintptr_t)mainImage->header;
+        image.text_rva = 0;
+        image.text_size = mainImage->textVMSize;
+        image.data_rva = mainImage->dataVMAddress - RBRaspberryRuntimePreferredImageBase;
+        image.data_size = mainImage->dataVMSize;
+    }
+    int rc = rb_ios_map_recovery_install(&image, cachesPath);
+    os_log(OS_LOG_DEFAULT, "raspberry-ios map-recovery %{public}s",
+        rc == 0 ? "ok" : "failed");
+}
+
+// Non-fatal libcurl static-CDN URL rewrite and Expect: 100-continue suppression.
+static void RBRaspberryRuntimeInstallCurlTuning(
+    const RBRaspberryRuntimeMainImage *mainImage,
+    RBEndpoint * _Nullable endpoint) {
+    if (mainImage == NULL) {
+        return;
+    }
+    const char *cdnHost = NULL;
+    if (endpoint != nil && endpoint.cdnHost.length > 0) {
+        cdnHost = endpoint.cdnHost.UTF8String;
+    }
+    rb_ios_curl_tuning_image image = {0};
+    if ((mainImage->textInitialProtection & VM_PROT_EXECUTE) != 0 &&
+        mainImage->textVMAddress == RBRaspberryRuntimePreferredImageBase &&
+        (mainImage->dataInitialProtection & (VM_PROT_READ | VM_PROT_WRITE)) ==
+            (VM_PROT_READ | VM_PROT_WRITE) &&
+        mainImage->dataVMAddress >= RBRaspberryRuntimePreferredImageBase) {
+        image.base = (uintptr_t)mainImage->header;
+        image.text_rva = 0;
+        image.text_size = mainImage->textVMSize;
+        image.data_rva = mainImage->dataVMAddress - RBRaspberryRuntimePreferredImageBase;
+        image.data_size = mainImage->dataVMSize;
+    }
+    int rc = rb_ios_curl_tuning_install(&image, cdnHost);
+    os_log(OS_LOG_DEFAULT, "raspberry-ios curl-tuning %{public}s cdn=%d",
+        rc == 0 ? "ok" : "failed",
+        (cdnHost != NULL && cdnHost[0] != '\0') ? 1 : 0);
+}
+
 // Optional QoL patches listed in the bundle's raspberry/qol (docs/qol.md).
 // Non-fatal: a missing list or failed guard leaves the game stock.
 static void RBRaspberryRuntimeInstallQoL(
@@ -1724,6 +1789,8 @@ static BOOL RBRaspberryRuntimeInitialize(void) {
         return NO;
     }
     RBRaspberryRuntimeInstallKeyboardGeometryGuards(&mainImage);
+    RBRaspberryRuntimeInstallMapRecovery(&mainImage, rawCachesURL);
+    RBRaspberryRuntimeInstallCurlTuning(&mainImage, endpoint);
     RBRaspberryRuntimeInstallQoL(&mainImage);
 
     atomic_store_explicit(&RBRaspberryRuntimeHasEndpoint, endpoint != nil,

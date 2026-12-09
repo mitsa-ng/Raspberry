@@ -34,6 +34,7 @@ int rb_prepare_ai(const char *original, const char *endpoint, int family_ok, int
                   char *canon, size_t cap, int *action);
 
 int rb_validate(const char *host, const int ports[RB_PORT_N], rb_config *out);
+int rb_validate_cdn(const char *cdn, char out[RB_HOST_MAX + 1]);
 int rb_redirect(const char *name);
 int rb_cache_fresh(int64_t now, int64_t at, int valid);
 

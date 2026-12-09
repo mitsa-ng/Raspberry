@@ -213,6 +213,69 @@ JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installQolItemDownload(J
     return rb_qol_install_item_download() == 0 ? JNI_TRUE : JNI_FALSE;
 }
 
+int rb_install_map_recovery(const char *files_dir);
+int rb_install_curl_tuning(const char *cdn_host);
+
+/* Non-fatal Square .mworldpack recovery; call only after installNative succeeded. */
+JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installMapRecovery(JNIEnv *env, jclass clazz,
+                                                                           jstring filesDir) {
+    const char *utf;
+    jsize nbytes;
+    jboolean ok = JNI_FALSE;
+    (void)clazz;
+    if (!env || !filesDir) {
+        return JNI_FALSE;
+    }
+    nbytes = (*env)->GetStringUTFLength(env, filesDir);
+    if ((*env)->ExceptionCheck(env) || nbytes <= 0 || nbytes >= 512) {
+        clear_exc(env);
+        return JNI_FALSE;
+    }
+    utf = (*env)->GetStringUTFChars(env, filesDir, NULL);
+    if (!utf) {
+        clear_exc(env);
+        return JNI_FALSE;
+    }
+    if (strlen(utf) == (size_t)nbytes && rb_install_map_recovery(utf) == 0) {
+        ok = JNI_TRUE;
+    }
+    (*env)->ReleaseStringUTFChars(env, filesDir, utf);
+    return ok;
+}
+
+/* Non-fatal libcurl static-CDN URL rewrite + Expect: 100-continue suppression. */
+JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installCurlTuning(JNIEnv *env, jclass clazz,
+                                                                          jstring cdnHost) {
+    const char *utf = NULL;
+    jsize nbytes;
+    jboolean ok = JNI_FALSE;
+    (void)clazz;
+    if (!env) {
+        return JNI_FALSE;
+    }
+    if (!cdnHost) {
+        return rb_install_curl_tuning(NULL) == 0 ? JNI_TRUE : JNI_FALSE;
+    }
+    nbytes = (*env)->GetStringUTFLength(env, cdnHost);
+    if ((*env)->ExceptionCheck(env) || nbytes < 0 || (size_t)nbytes > RB_HOST_MAX) {
+        clear_exc(env);
+        return JNI_FALSE;
+    }
+    if (nbytes == 0) {
+        return rb_install_curl_tuning("") == 0 ? JNI_TRUE : JNI_FALSE;
+    }
+    utf = (*env)->GetStringUTFChars(env, cdnHost, NULL);
+    if (!utf) {
+        clear_exc(env);
+        return JNI_FALSE;
+    }
+    if (strlen(utf) == (size_t)nbytes && rb_install_curl_tuning(utf) == 0) {
+        ok = JNI_TRUE;
+    }
+    (*env)->ReleaseStringUTFChars(env, cdnHost, utf);
+    return ok;
+}
+
 /* Optional QoL patch; call only after installNative succeeded. */
 JNIEXPORT jboolean JNICALL Java_dev_raspberry_Raspberry_installQolShopScrollbar(JNIEnv *env, jclass clazz) {
     (void)env;

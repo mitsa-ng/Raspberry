@@ -1305,6 +1305,9 @@ func syntheticPreparedImage() []byte {
 		writeWords(buf[w.start:], w.words)
 	}
 	writeWords(buf[curlSNIGuardStart:], curlSNIGuardWords)
-	writeWords(buf[mapLoadTimeoutGuardStart:], mapLoadTimeoutGuardWords)
+	writeWords(buf[mapTimeoutGuardStart:], mapTimeoutGuardWords)
+	for _, w := range curlTuningWindows {
+		writeWords(buf[w.start:], w.words)
+	}
 	return buf
 }

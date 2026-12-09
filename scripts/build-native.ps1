@@ -26,6 +26,10 @@ $src = @(
     (Join-Path $root 'native\reauth.c'),
     (Join-Path $root 'native\reauth_android.c'),
     (Join-Path $root 'native\resume_guard.c'),
+    (Join-Path $root 'native\map_recovery.c'),
+    (Join-Path $root 'native\map_recovery_android.c'),
+    (Join-Path $root 'native\curl_tuning.c'),
+    (Join-Path $root 'native\curl_tuning_android.c'),
     (Join-Path $root 'native\qol_scrollbar.c'),
     (Join-Path $root 'native\qol_android.c'),
     (Join-Path $root 'native\qol_itemdl_android.c'),
@@ -36,11 +40,12 @@ $src = @(
 )
 foreach ($abi in @('arm64-v8a', 'armeabi-v7a')) {
     $target = $(if ($abi -eq 'arm64-v8a') { 'aarch64-linux-android23' } else { 'armv7a-linux-androideabi23' })
+    $ldFlags = @(if ($abi -eq 'arm64-v8a') { '-Wl,-z,max-page-size=16384' } else { '-Wl,--hash-style=both' })
     $dir = Join-Path $Out $abi
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $so = Join-Path $dir 'libraspberry.so'
     & $clang --target=$target -std=c11 -Wall -Werror -O2 -fPIC -fvisibility=hidden -shared `
-        '-Wl,-z,max-page-size=16384' -o $so @src -ldl -llog
+        @ldFlags -o $so @src -ldl -llog
     if ($LASTEXITCODE -ne 0) { exit 1 }
     if (-not (Test-Path -LiteralPath $so)) {
         Write-Host "build-native: missing $so"

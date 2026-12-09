@@ -1,4 +1,4 @@
-# AirArmor state 6, no-cookie scene-ready guest auto-entry, and re-auth hook trampolines.
+# AirArmor state 4/6, Square map-load timeout, no-cookie scene-ready guest auto-entry, and re-auth hook trampolines.
 # Tail replacement invokes createGuestAccount (now a Slot 2 trampoline); it does not retarget provider LD_GUEST/tag 17.
 # Cookie and restore windows guard the existing relaunch path and frame recovery.
 # Offsets are uncompressed ELF file offsets, not APK zip offsets.
@@ -10,6 +10,11 @@ window 0x40 0100000005000000000000000000000000000000000000000000000000000000
 edit 0x60 ceff840300000000 0000850300000000 PHDR[0].p_filesz to 0x3850000
 edit 0x68 ceff840300000000 0000850300000000 PHDR[0].p_memsz to 0x3850000
 window 0x70 0000010000000000
+
+# NaLogicWorldMap::Update (0x18d7778) Square map-load timeout: FMOV S1, #5.0 -> #30.0.
+window 0x18d7808 60f24239e000003460ba40bd
+edit 0x18d7814 0190221e 01d0271e NaLogicWorldMap::Update map-load timeout 5.0s -> 30.0s
+window 0x18d7818 0029201e1020211e60ba00bd8c010054
 
 # NaDispatcherCommon::ReqAccessTokenForGuest (0x1bbf454) -> RX slack 0x384ffd0 -> Slot 0 (0x3e8a600).
 window 0x1bbf448 f0ffff17f30300aaeeffff17
@@ -27,17 +32,53 @@ edit 0x384ffe4 0000000000000000000000000000000000000000 d03100f0100643f900021fd6
 edit 0x1cab8cc 00f800d0fd7bbea9fd03009100c446f9 f00e01f0100a43f900021fd6000020d4 NaStandAloneLoginPopup::createGuestAccount Slot 2 trampoline
 window 0x1cab8dc f30b00f9130040f9de1c3694d8213694e10300aae00313aaf30b40f9fd7bc2a8d64efc17
 
-# Existing SetEndLoading guest auto-entry and AirArmor state-6 edits.
+# Existing SetEndLoading guest auto-entry and AirArmor state-4/6 edits.
 window 0x1ceee3c 20030034
 window 0x1ceef00 f35341a9f55b42a9fd7bc3a8
 edit 0x1ceef0c 97e8fe17 70f2fe17 no-cookie non-COPPA SetEndLoading tail to createGuestAccount (popup tag 13)
-edit 0x2f98021 00 f8 state-6 jump-table byte
 
-# Square map-load timeout: NaLogicWorldMap::Update (0x18d7778) gives up a still-loading Square map after 5.0 s and shows
-# "Square map file not found." (string 9117). FMOV S1,#5.0 -> #30.0; a pack that cannot load still fails at once.
-window 0x18d7808 60f24239e000003460ba40bd
-edit 0x18d7814 0190221e 01d0271e Square map-load timeout FMOV S1 5.0 to 30.0
-window 0x18d7818 0029201e1020211e60ba00bd8c01005460a20691d1ffff97e80f40fd60620591f30b40f9fd7bc2a8100ffe17f30b40f9e80f40fdfd7bc2a8c0035fd6e00313aa010080527ff202390544fe97
+# NaDispatcherInventory::ReqItemInfoWithType (0x1bc418c): item-name lookups leave the one-thread API queue.
+# BL SendCommand -> stub that appends "?i=<item code>" to the request URL, then tail-calls SendDownload.
+# The stub and the call belong together: SendDownload drops a request whose full URL is already in flight.
+window 0x1bc4324 8ee6ff97771200b9f80300aa4726f697e10318aa
+edit 0x1bc4338 c6143994 6b0d3994 ReqItemInfoWithType BL SendCommand to item-lookup stub 0x2a078e4
+window 0x1bc433c 1f031febe1079f1a3f00206ba9000054
+# Stub lives in ADI::Buffer::CodeTest (0x2a078e4), an unreferenced developer test.
+edit 0x2a078e4 fd7ba1a9013000b0fd030091f76303a9988c00f0b7830191f35301a9b3e30191e00317aa03b746f921c01091e20313aa fd7bbea9e00701a92040009101010010620080d2ac011594a18301913a011594e00741a9fd7bc2a8b20600143f693d00 item-lookup stub: URL += "?i=" + item code; B SendDownload
+window 0x2a07914 f55b02a9630040f9b5a30191f96b04a9
+
+# ADIGetRequest::_BeginCall (0x2a04018) static low-speed timeout: MOV W2, #2 -> #15.
+window 0x2a04088 e00314aa01008052a200805267050094e00314aa
+edit 0x2a0409c 42008052 e2018052 ADIGetRequest::_BeginCall static low-speed time 2s -> 15s
+window 0x2a040a0 0104805247050094
+
+# ADIRequest::_BeginCall (0x2a050f4) connect timeout 5s -> 15s and DNS cache TTL 5s -> 240s.
+window 0x2a05118 e00301aa614200912ef6ff97400d0035
+edit 0x2a05128 a10080d2 e10180d2 ADIRequest::_BeginCall connect timeout 5s -> 15s
+window 0x2a0512c e00314aa3cf6ff97
+edit 0x2a05134 a10080d2 011e80d2 ADIRequest::_BeginCall DNS cache TTL 5s -> 240s
+window 0x2a05138 e00314aa45f6ff97
+
+# ADIRequest::ADIRequest (0x2a0563c) default low-speed timeout: MOV W0, #5 -> #15.
+window 0x2a05730 4000805260c60079
+edit 0x2a05738 a0008052 e0018052 ADIRequest::ADIRequest default low-speed time 5s -> 15s
+window 0x2a0573c 7fc2007960ca0079000480527f5600f9
+
+# ADIManager::ADIManager (0x2a08db8) parallel download pool + CHttpDownloader gate: MOV W2, #8 -> #32.
+window 0x2a09008 0800679ec20e00f9c21200f9
+edit 0x2a09014 02018052 02048052 ADIManager::ADIManager parallel download concurrency 8 -> 32
+window 0x2a09018 df0a00b9df0a00f9df1600f9a2da00b9
+
+# ADIManager::WorkerSendToDownload (0x2a09eac) idle poll: Sleep(1 ms) -> Sleep(10 ms); runs only when the queue is empty.
+window 0x2a09fa0 e00315aa72b8fd97
+edit 0x2a09fa8 200080d2 400180d2 ADIManager::WorkerSendToDownload idle poll 1ms -> 10ms
+window 0x2a09fac c2e1fd97409f47f9
+
+window 0x2f9801c 00f8f8
+edit 0x2f9801f 00 f8 state-4 jump-table byte
+window 0x2f98020 00
+edit 0x2f98021 00 f8 state-6 jump-table byte
+window 0x2f98022 f8f80000
 
 # Animal avatar outfit layers (QoL animal-outfit-layers, native/qol_dressz_android.c): AvItem::AttatchSprite's
 # AvSprite::AddChild call (0x29b83fc) goes to a thunk in SbItemTable::InitializeForTool (0x2affb48, no callers, no

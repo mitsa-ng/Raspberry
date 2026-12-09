@@ -17,9 +17,12 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.database.DatabaseUtils;
 import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -35,13 +38,15 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import dev.raspberry.core.Attempt;
 import dev.raspberry.core.AuthUrl;
+import dev.raspberry.core.BrowserPicker;
+import dev.raspberry.core.BundledRoots;
 import dev.raspberry.core.Callback;
+import dev.raspberry.core.CombinedTrustManager;
 import dev.raspberry.core.Descriptor;
 import dev.raspberry.core.HexPin;
 import dev.raspberry.core.Json;
 import dev.raspberry.core.NoticeMigration;
 import dev.raspberry.core.NoticeRewrite;
-import dev.raspberry.core.PinPolicy;
 import dev.raspberry.core.Pkce;
 import dev.raspberry.core.ReauthState;
 import dev.raspberry.core.ServerList;
@@ -56,12 +61,11 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.reflect.Field;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
-import java.security.KeyStore;
-import java.security.MessageDigest;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
@@ -72,7 +76,6 @@ import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
-import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
 
 /**
@@ -95,8 +98,10 @@ public final class Raspberry {
     private static volatile boolean nativeInstalled;
     private static volatile boolean noticeMigrationRetry;
     private static volatile String noticeReadyOrigin;
+    private static SSLSocketFactory httpsDefault;
     private static SSLSocketFactory pinned;
     private static String pinnedHost;
+    private static byte[] pinnedPin;
     private static boolean pinLogged;
 
     // Main thread only: the attempt that owns the dialog, its listener, and the UI flags.
@@ -251,6 +256,21 @@ public final class Raspberry {
             throw new IllegalStateException("raspberry");
         }
         nativeInstalled = true;
+        try {
+            File filesDir = application.getFilesDir();
+            if (filesDir == null || !installMapRecovery(filesDir.getAbsolutePath())) {
+                Log.w("raspberry", "map-recovery not installed");
+            }
+        } catch (Throwable t) {
+            Log.w("raspberry", "map-recovery skipped " + t.getClass().getSimpleName());
+        }
+        try {
+            if (!installCurlTuning(endpoint.cdn())) {
+                Log.w("raspberry", "curl-tuning not installed");
+            }
+        } catch (Throwable t) {
+            Log.w("raspberry", "curl-tuning skipped " + t.getClass().getSimpleName());
+        }
         installQol(application);
     }
 
@@ -306,6 +326,15 @@ public final class Raspberry {
     }
 
     /**
+     * FileProvider authority for this installed package. Falls back to the stock value only when no
+     * context has been captured yet.
+     */
+    public static String fileProviderAuthority(String stock) {
+        Context context = app;
+        return context == null ? stock : context.getPackageName() + ".provider";
+    }
+
+    /**
      * Replaces the stock edit-text clipPath. Stock subtracts the top inset from the bottom too, so a
      * field left at the screen bottom (no soft keyboard, e.g. emulator hardware keyboard) is clipped
      * invisible. Keep the stock top/left/right edges; drop only the bottom edge. With a soft keyboard
@@ -344,13 +373,13 @@ public final class Raspberry {
                     throw new IOException("notice connection unavailable");
                 }
                 ((HttpURLConnection) connection).setInstanceFollowRedirects(route.followsRedirects());
-                if (pin != null && "https".equalsIgnoreCase(target.getProtocol())) {
+                if ("https".equalsIgnoreCase(target.getProtocol())) {
                     if (!(connection instanceof HttpsURLConnection)) {
                         throw new IOException("notice TLS configuration unavailable");
                     }
                     try {
                         ((HttpsURLConnection) connection).setSSLSocketFactory(
-                                pinFactory(pin, endpoint.host()));
+                                httpsFactory(pin, endpoint.host()));
                     } catch (Exception e) {
                         throw new IOException("notice TLS configuration unavailable");
                     }
@@ -474,6 +503,8 @@ public final class Raspberry {
 
     private static native boolean installNative(String host, int[] ports);
     private static native boolean nativeSetAuthUuid(String uuid);
+    private static native boolean installMapRecovery(String filesDir);
+    private static native boolean installCurlTuning(String cdnHost);
     private static native boolean installQolShopScrollbar();
     private static native boolean installQolItemDownload();
     private static native boolean installQolAnimalOutfitLayers();
@@ -1297,17 +1328,94 @@ public final class Raspberry {
         }
     }
 
+    private static final String ACTION_CUSTOM_TABS_SERVICE =
+            "android.support.customtabs.action.CustomTabsService";
+
     private static void openBrowser(Activity activity, Uri uri) {
+        String preferred = pickCustomTabsPackage(activity);
         try {
             Class<?> builderCls = Class.forName("androidx.browser.customtabs.CustomTabsIntent$Builder");
             Object builder = builderCls.getConstructor().newInstance();
             Object tabs = builderCls.getMethod("build").invoke(builder);
+            if (preferred != null) {
+                Intent ctIntent = customTabsIntent(tabs);
+                if (ctIntent != null) {
+                    ctIntent.setPackage(preferred);
+                }
+            }
             tabs.getClass().getMethod("launchUrl", Context.class, Uri.class).invoke(tabs, activity, uri);
             return;
         } catch (Throwable ignored) {
             // Custom Tabs is in the APK; ACTION_VIEW is the fallback. Do not log the URL.
         }
-        activity.startActivity(new Intent(Intent.ACTION_VIEW, uri));
+        Intent fallback = new Intent(Intent.ACTION_VIEW, uri);
+        if (preferred != null) {
+            fallback.setPackage(preferred);
+            try {
+                activity.startActivity(fallback);
+                return;
+            } catch (Throwable ignored) {
+                fallback.setPackage(null);
+            }
+        }
+        activity.startActivity(fallback);
+    }
+
+    private static String pickCustomTabsPackage(Context context) {
+        try {
+            PackageManager pm = context.getPackageManager();
+            if (pm == null) {
+                return null;
+            }
+            Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"));
+            probe.addCategory(Intent.CATEGORY_BROWSABLE);
+            ResolveInfo def = pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY);
+            String defaultPkg = (def != null && def.activityInfo != null) ? def.activityInfo.packageName : null;
+            int flags = Build.VERSION.SDK_INT >= 23 ? PackageManager.MATCH_ALL : 0;
+            List<ResolveInfo> resolved = pm.queryIntentActivities(probe, flags);
+            if (resolved == null || resolved.isEmpty()) {
+                return null;
+            }
+            List<String> ctPkgs = new ArrayList<String>();
+            for (ResolveInfo ri : resolved) {
+                if (ri == null || ri.activityInfo == null || ri.activityInfo.packageName == null) {
+                    continue;
+                }
+                String pkg = ri.activityInfo.packageName;
+                Intent svc = new Intent(ACTION_CUSTOM_TABS_SERVICE);
+                svc.setPackage(pkg);
+                if (pm.resolveService(svc, 0) != null) {
+                    ctPkgs.add(pkg);
+                }
+            }
+            return BrowserPicker.pick(defaultPkg, ctPkgs);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static Intent customTabsIntent(Object tabs) {
+        try {
+            Object v = tabs.getClass().getField("intent").get(tabs);
+            if (v instanceof Intent) {
+                return (Intent) v;
+            }
+        } catch (Throwable ignored) {
+        }
+        Intent found = null;
+        for (Field f : tabs.getClass().getFields()) {
+            if (f.getType() == Intent.class) {
+                if (found != null) {
+                    return null;
+                }
+                try {
+                    found = (Intent) f.get(tabs);
+                } catch (Throwable ignored) {
+                    return null;
+                }
+            }
+        }
+        return found;
     }
 
     /**
@@ -1659,9 +1767,7 @@ public final class Raspberry {
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             conn.setRequestProperty("Accept", "application/json");
             conn.setFixedLengthStreamingMode(body.length);
-            if (pin != null) {
-                conn.setSSLSocketFactory(pinFactory(pin, endpoint.host()));
-            }
+            conn.setSSLSocketFactory(httpsFactory(pin, endpoint.host()));
             OutputStream out = conn.getOutputStream();
             out.write(body);
             out.close();
@@ -1688,74 +1794,118 @@ public final class Raspberry {
     }
 
     /**
-     * Pin is extra. Platform TrustManager first, then Android
-     * X509TrustManagerExtensions for the endpoint host, then the leaf DER pin.
-     * Null KeyStore is the platform store. If that hostname API cannot be
-     * constructed, this throws and no factory is installed.
+     * HTTPS socket factory for Raspberry's own connections (OAuth exchange and routed notices).
+     * Trusts the Android system store first and supplements it with BundledRoots (ISRG and GTS
+     * roots missing from Android 6.0/7.0 or needed after GlobalSign cross-sign expiry).
+     * Never disables certificate or hostname validation. When an explicit developer pin is set,
+     * requires platform/supplemental chain + X509TrustManagerExtensions host validation plus
+     * leaf DER SHA-256 match.
      */
-    private static SSLSocketFactory pinFactory(final byte[] expect, final String host) throws Exception {
-        if (expect == null || expect.length != 32 || host == null || host.length() == 0) {
-            throw new CertificateException("pin");
-        }
+    private static SSLSocketFactory httpsFactory(final byte[] expect, final String host) throws Exception {
         synchronized (Raspberry.class) {
-            if (pinned != null && host.equals(pinnedHost)) {
-                return pinned;
-            }
-            TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
-            tmf.init((KeyStore) null);
-            X509TrustManager platformTm = null;
-            TrustManager[] managers = tmf.getTrustManagers();
-            if (managers != null) {
-                for (int i = 0; i < managers.length; i++) {
-                    if (managers[i] instanceof X509TrustManager) {
-                        platformTm = (X509TrustManager) managers[i];
-                        break;
-                    }
+            if (expect == null) {
+                if (httpsDefault != null) {
+                    return httpsDefault;
                 }
+                X509TrustManager systemTm = BundledRoots.systemTrustManager();
+                X509TrustManager bundledTm = BundledRoots.trustManager();
+                CombinedTrustManager combined = new CombinedTrustManager(systemTm, bundledTm);
+                CombinedTrustManager.HostChainChecker systemHost = hostCheckerOrNull(systemTm);
+                CombinedTrustManager.HostChainChecker bundledHost = hostCheckerOrNull(bundledTm);
+                TrustManager tm = (systemHost != null && bundledHost != null)
+                        ? new HostAwareTrustManager(combined, systemHost, bundledHost)
+                        : combined;
+                SSLContext sc = SSLContext.getInstance("TLS");
+                sc.init(null, new TrustManager[] {tm}, null);
+                httpsDefault = sc.getSocketFactory();
+                return httpsDefault;
             }
-            if (platformTm == null) {
+            if (expect.length != 32 || host == null || host.length() == 0) {
                 throw new CertificateException("pin");
             }
-            final X509TrustManager base = platformTm;
-            final X509TrustManagerExtensions ext;
-            try {
-                ext = new X509TrustManagerExtensions(base);
-            } catch (IllegalArgumentException e) {
+            if (pinned != null && host.equals(pinnedHost) && HexPin.eq(pinnedPin, expect)) {
+                return pinned;
+            }
+            X509TrustManager systemTm = BundledRoots.systemTrustManager();
+            X509TrustManager bundledTm = BundledRoots.trustManager();
+            final CombinedTrustManager combined = new CombinedTrustManager(systemTm, bundledTm);
+            final CombinedTrustManager.HostChainChecker systemHost = hostCheckerOrNull(systemTm);
+            final CombinedTrustManager.HostChainChecker bundledHost = hostCheckerOrNull(bundledTm);
+            if (systemHost == null || bundledHost == null) {
                 throw new CertificateException("pin");
             }
             final String endpointHost = host;
+            final byte[] expectCopy = expect.clone();
             TrustManager wrapped = new X509TrustManager() {
                 public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
-                    throw new CertificateException("pin");
+                    combined.checkClientTrusted(chain, authType);
                 }
 
                 public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
-                    base.checkServerTrusted(chain, authType);
-                    List<X509Certificate> checked = ext.checkServerTrusted(chain, authType, endpointHost);
-                    if (checked == null || checked.isEmpty() || checked.get(0) == null) {
-                        throw new CertificateException("pin");
-                    }
-                    try {
-                        byte[] got = MessageDigest.getInstance("SHA-256").digest(checked.get(0).getEncoded());
-                        if (!PinPolicy.accept(true, true, got, expect)) {
-                            throw new CertificateException("pin");
-                        }
-                    } catch (CertificateException e) {
-                        throw e;
-                    } catch (Exception e) {
-                        throw new CertificateException("pin");
-                    }
+                    combined.checkServerTrusted(chain, authType);
+                    List<X509Certificate> checked = CombinedTrustManager.checkServerTrustedWithHost(
+                            chain, authType, endpointHost, systemHost, bundledHost);
+                    CombinedTrustManager.verifyLeafPin(checked, expectCopy);
                 }
 
                 public X509Certificate[] getAcceptedIssuers() {
-                    return base.getAcceptedIssuers();
+                    return combined.getAcceptedIssuers();
                 }
             };
             SSLContext sc = SSLContext.getInstance("TLS");
             sc.init(null, new TrustManager[] {wrapped}, null);
             pinned = sc.getSocketFactory();
             pinnedHost = host;
+            pinnedPin = expectCopy;
             return pinned;
+        }
+    }
+
+    private static CombinedTrustManager.HostChainChecker hostCheckerOrNull(X509TrustManager tm) {
+        try {
+            final X509TrustManagerExtensions ext = new X509TrustManagerExtensions(tm);
+            return new CombinedTrustManager.HostChainChecker() {
+                public List<X509Certificate> checkServerTrusted(
+                        X509Certificate[] chain, String authType, String host) throws CertificateException {
+                    return ext.checkServerTrusted(chain, authType, host);
+                }
+            };
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static final class HostAwareTrustManager implements X509TrustManager {
+        private final CombinedTrustManager combined;
+        private final CombinedTrustManager.HostChainChecker primaryHost;
+        private final CombinedTrustManager.HostChainChecker fallbackHost;
+
+        HostAwareTrustManager(
+                CombinedTrustManager combined,
+                CombinedTrustManager.HostChainChecker primaryHost,
+                CombinedTrustManager.HostChainChecker fallbackHost) {
+            this.combined = combined;
+            this.primaryHost = primaryHost;
+            this.fallbackHost = fallbackHost;
+        }
+
+        public void checkClientTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+            combined.checkClientTrusted(chain, authType);
+        }
+
+        public void checkServerTrusted(X509Certificate[] chain, String authType) throws CertificateException {
+            combined.checkServerTrusted(chain, authType);
+        }
+
+        @SuppressWarnings("unused")
+        public List<X509Certificate> checkServerTrusted(
+                X509Certificate[] chain, String authType, String host) throws CertificateException {
+            return CombinedTrustManager.checkServerTrustedWithHost(
+                    chain, authType, host, primaryHost, fallbackHost);
+        }
+
+        public X509Certificate[] getAcceptedIssuers() {
+            return combined.getAcceptedIssuers();
         }
     }
 

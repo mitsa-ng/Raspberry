@@ -1,4 +1,4 @@
-# AirArmor state 6, no-cookie scene-ready guest auto-entry, and re-auth hook trampolines.
+# AirArmor state 4/6, Square map-load timeout, no-cookie scene-ready guest auto-entry, and re-auth hook trampolines.
 # Tail replacement invokes createGuestAccount (now a Slot 2 trampoline); it does not retarget provider LD_GUEST/tag 17.
 # Cookie and restore windows guard the existing relaunch path and frame recovery.
 # Offsets are uncompressed ELF file offsets, not APK zip offsets.
@@ -10,6 +10,11 @@ window 0x74 01000000000000000000000000000000
 edit 0x84 74060802 00070802 PHDR[2].p_filesz to 0x2080700
 edit 0x88 74060802 00070802 PHDR[2].p_memsz to 0x2080700
 window 0x8c 0500000000100000
+
+# NaLogicWorldMap::Update (0x10b5564) Square map-load timeout: VMOV.F32 S15, #5.0 -> #30.0.
+window 0x10b55be 94f8843093b1d4ed207a38ee278a
+edit 0x10b55cc f1ee047a f3ee0e7a NaLogicWorldMap::Update map-load timeout 5.0s -> 30.0s
+window 0x10b55d0 84ed208ab4eee78af1ee10fa05dd
 
 # NaDispatcherCommon::ReqAccessTokenForGuest (0x11fd8d8) -> RX slack 0x2080690 -> Slot 0 (0x24b4400).
 window 0x11fd8d0 f613cb00af22cb00
@@ -27,15 +32,46 @@ edit 0x2080674 000000000000000000000000000000000000000000000000 43f6845cc0f2430c
 edit 0x12655cc 98b500af074b7b441b681c68d7f29cf3d7f2 4ef6306cc0f2241cfc44dcf800c0604700de NaStandAloneLoginPopup::createGuestAccount Slot 2 trampoline
 window 0x12655de 86f501462046bd46bde8984098f775b9
 
-# Existing SetEndLoading guest auto-entry and AirArmor state-6 edits.
+# Existing SetEndLoading guest auto-entry and AirArmor state-4/6 edits.
 window 0x127a848 08b3
 window 0x127a926 20460121bd46bde8b040
 edit 0x127a930 e9f792bc eaf74cbe no-cookie non-COPPA SetEndLoading tail to createGuestAccount (popup tag 13)
 window 0x13dc500 40f23933
-edit 0x13dc502 39 19 state-6 MOVW imm8
+edit 0x13dc502 39 11 state-4/6 MOVW imm8
 
-# Square map-load timeout: NaLogicWorldMap::Update (0x10b5564, Thumb-2) gives up a still-loading Square map after 5.0 s
-# and shows "Square map file not found." (string 9117). VMOV.F32 S15,#5.0 -> #30.0.
-window 0x10b55be 94f8843093b1d4ed207a38ee278a
-edit 0x10b55cc f1ee047a f3ee0e7a Square map-load timeout VMOV.F32 S15 5.0 to 30.0
-window 0x10b55d0 84ed208ab4eee78af1ee10fa05dd0021204684f88410dff73dfe
+# NaDispatcherInventory::ReqItemInfoWithType (0x12007bc): item-name lookups leave the one-thread API queue.
+# BL SendCommand -> stub that appends "?i=<item code>" to the request URL, then tail-calls SendDownload.
+# The stub and the call belong together: SendDownload drops a request whose full URL is already in flight.
+window 0x12008ac e9f75cfcc8f810a08346eef63dfe5946
+edit 0x12008bc 28f3f0f6 28f34cf4 ReqItemInfoWithType BL SendCommand to item-lookup stub 0x1929158
+window 0x12008c0 38b9bbf1000f04d0dbf8003058465b689847
+# Stub lives in ADI::Buffer::CodeTest (0x1929158), an unreferenced developer test.
+edit 0x1929158 2de9f047d4b0514e00af07f1040907f110047e4436684e4907f108054846336879442246 13b501f10804204605a157f3a1ff2046494657f3affebde8134001f03fbb00bf3f693d00 item-lookup stub: URL += "?i=" + item code; B.W SendDownload
+window 0x192917c c7f84c3158f336fb
+
+# ADIGetRequest::_BeginCall (0x1927844) static low-speed timeout: MOVS R2, #2 -> #15.
+window 0x192787c 20460021052200f0c1fc20462021
+edit 0x192788a 0222 0f22 ADIGetRequest::_BeginCall static low-speed time 2s -> 15s
+window 0x192788c 00f09bfce9e7
+
+# ADIRequest::_BeginCall (0x1927ff8) connect timeout 5s -> 15s and DNS cache TTL 5s -> 240s.
+window 0x192801c fef75fff0028f2d1
+edit 0x1928024 0521 0f21 ADIRequest::_BeginCall connect timeout 5s -> 15s
+window 0x1928026 2846fef768ff
+edit 0x192802c 0521 f021 ADIRequest::_BeginCall DNS cache TTL 5s -> 240s
+window 0x192802e 2846fef76eff2846218e
+
+# ADIRequest::ADIRequest (0x1928270) default low-speed timeout: MOVS R2, #5 -> #15.
+window 0x192830a 00230222238620466286
+edit 0x1928314 0522 0f22 ADIRequest::ADIRequest default low-speed time 5s -> 15s
+window 0x1928316 e365a28620222366a2636366
+
+# ADIManager::ADIManager (0x1929dc0) parallel download pool + CHttpDownloader gate: MOVS R3, #8 -> #32.
+window 0x1929e98 c4f86090c4f8649004f17009
+edit 0x1929ea4 0823 2023 ADIManager::ADIManager parallel download concurrency 8 -> 32
+window 0x1929ea6 c4f868a0e36648465146c0f7fefe
+
+# ADIManager::WorkerSendToDownload (0x192a5e0) idle poll: Sleep(1 ms) -> Sleep(10 ms); runs only when the queue is empty.
+window 0x192a602 10b1fff78ffff8e7
+edit 0x192a60a 0120 0a20 ADIManager::WorkerSendToDownload idle poll 1ms -> 10ms
+window 0x192a60c c0f7e8f9eee7

@@ -26,6 +26,7 @@ typedef struct fake {
     bool visible;
     float pos[2];
     float content_w;
+    int pages;
     int set_pos_calls;
 } fake;
 
@@ -39,9 +40,22 @@ static const rb_qsb_layout k_layout = {
     .sb_count = 732,
     .sb_drag = 736,
     .sb_rect = 740,
+    .pv_dir = 744,
+    .pv_cur_page = 748,
     .sb_touch_sub = 304,
-    .shop_delegate = 776,
-    .shop_table = {840, 848, 832},
+    .shop = {
+        {776, 840, RB_QSB_BELOW},
+        {776, 848, RB_QSB_BELOW},
+        {776, 832, RB_QSB_INSIDE},
+        {776, 840, RB_QSB_BELOW},
+        {784, 872, RB_QSB_BELOW},
+        {760, 792, RB_QSB_ABOVE},
+        {760, 0, RB_QSB_BELOW},
+        {376, 536, RB_QSB_INSIDE},
+        {376, 408, RB_QSB_INSIDE},
+        {776, 0, RB_QSB_INSIDE},
+        {560, 0, RB_QSB_INSIDE},
+    },
 };
 
 static void *f_parent(void *n) { return ((fake *)n)->parent; }
@@ -163,6 +177,25 @@ static bool s_touch(void *sub, void *t, void *e) {
     return touch_ret != 0;
 }
 
+static int n_ppage, last_ppage, last_panim;
+static void s_ppage(void *pager, int page, bool animated) {
+    n_ppage++;
+    last_ppage = page;
+    last_panim = animated;
+    AT(pager, k_layout.pv_cur_page, int32_t) = page;
+}
+static int s_pcount(void *pager) {
+    return ((fake *)pager)->pages;
+}
+static int n_pbuiltin, last_pbuiltin;
+static void s_pbuiltin(void *pager, bool visible) {
+    (void)pager;
+    n_pbuiltin++;
+    last_pbuiltin = visible;
+}
+
+static void *g_circle_vt[80];
+
 static void setup_vt(void) {
     g_vt[VT_GET_SCALE_X / 8] = NULL;
     g_vt[VT_SET_POSITION / 8] = (void *)f_set_pos;
@@ -206,8 +239,10 @@ static world make_world(int shop_index) {
     w.table->pos[0] = 10.0f;
     w.table->pos[1] = 60.0f;
     w.shop = calloc(1, 2048);
-    AT(w.shop, k_layout.shop_table[shop_index], void *) = w.table;
-    w.delegate = w.shop + k_layout.shop_delegate;
+    if (k_layout.shop[shop_index].table) {
+        AT(w.shop, k_layout.shop[shop_index].table, void *) = w.table;
+    }
+    w.delegate = w.shop + k_layout.shop[shop_index].delegate;
     return w;
 }
 
@@ -347,6 +382,145 @@ static void test_touch_gate(void) {
     touch_ret = 1;
 }
 
+static void test_new_shops(void) {
+    world w;
+    fake *bar;
+
+    w = make_world(RB_QSB_MINIPET);
+    reset_counts();
+    rb_qsb_hook_minipet(w.delegate, w.table);
+    bar = last_bar;
+    check(n_shop == 1 && bar && bar->pos[1] == 40.0f, "minipet track under grid");
+
+    w = make_world(RB_QSB_REMODELING);
+    reset_counts();
+    rb_qsb_hook_remodeling(w.delegate, w.table);
+    bar = last_bar;
+    check(n_shop == 1 && bar && bar->pos[1] == 40.0f && n_builtin == 1, "remodeling track under grid");
+
+    /* Model House: grid at the screen bottom, rows full: track on its top edge. */
+    w = make_world(RB_QSB_MODELHOUSE);
+    AT(w.table, SV_VIEW_H, float) = 220.0f;
+    w.table->pos[1] = 0.0f;
+    reset_counts();
+    rb_qsb_hook_modelhouse(w.delegate, w.table);
+    bar = last_bar;
+    check(n_shop == 1 && bar && bar->pos[0] == 10.0f && bar->pos[1] == 220.0f, "model house track on grid top");
+    check(bar->visible && last_count == 3, "model house shown");
+
+    /* A table that is not the shop field is ignored. */
+    reset_counts();
+    {
+        fake *other = new_fake();
+        f_add(w.parent, other, 0, 2);
+        AT(other, k_layout.tv_paging, uint8_t) = 1;
+        rb_qsb_hook_modelhouse(w.delegate, other);
+        check(n_shop == 1 && n_create == 0, "model house other table ignored");
+    }
+
+    /* Room Edit: the list sits on the bottom button bar: track inside its bottom
+     * edge, and the sub-category strip (same delegate) is ignored. */
+    w = make_world(RB_QSB_ROOMEDIT);
+    reset_counts();
+    rb_qsb_hook_roomedit(w.delegate, w.table);
+    bar = last_bar;
+    check(n_shop == 1 && bar && bar->pos[0] == 10.0f && bar->pos[1] == 80.0f && n_builtin == 1,
+          "room edit track inside list bottom");
+    reset_counts();
+    {
+        fake *strip = new_fake();
+        f_add(w.parent, strip, 0, 506);
+        AT(strip, k_layout.tv_paging, uint8_t) = 1;
+        rb_qsb_hook_roomedit(w.delegate, strip);
+        check(n_shop == 1 && n_create == 0, "room edit sub-category strip ignored");
+    }
+}
+
+static void test_pager(void) {
+    world w = make_world(RB_QSB_DYEBASE);
+    fake *bar;
+    static void *other_vt[80];
+    void **saved;
+
+    w.table->pages = 5;
+    AT(w.table, k_layout.pv_cur_page, int32_t) = 0;
+    AT(w.table, k_layout.tv_paging, uint8_t) = 0; /* pager has no CTableView paging byte */
+    reset_counts();
+    n_ppage = 0;
+    n_pbuiltin = 0;
+    rb_qsb_hook_dyebase(w.delegate, w.table);
+    bar = last_bar;
+    check(n_shop == 1 && n_create == 1 && bar, "pager bar attached");
+    check(last_fn == on_bar_pager && last_target == w.table, "pager callback targets pager");
+    check(n_builtin == 0 && n_pbuiltin == 1 && last_pbuiltin == 0, "pager thin bar hidden, table call unused");
+    check(bar->pos[1] == 40.0f && last_count == 5 && bar->visible, "pager track under grid");
+
+    AT(w.table, k_layout.pv_cur_page, int32_t) = 3;
+    rb_qsb_hook_dyebase(w.delegate, w.table);
+    check(n_page == 1 && last_page == 3, "bar follows pager page");
+
+    AT(bar, k_layout.sb_page, int32_t) = 4;
+    on_bar_pager(w.table, bar);
+    check(n_ppage == 1 && last_ppage == 4 && last_panim == 0, "bar sets pager page");
+    AT(bar, k_layout.sb_page, int32_t) = 5;
+    on_bar_pager(w.table, bar);
+    check(n_ppage == 1, "pager out of range refused");
+
+    w.table->pages = 0;
+    rb_qsb_hook_dyebase(w.delegate, w.table);
+    check(last_count == 1 && !bar->visible, "empty pager hides bar");
+
+    /* Not a CPageViewDx, or vertical: ignored. */
+    w = make_world(RB_QSB_DYEBASE);
+    w.table->pages = 5;
+    reset_counts();
+    saved = w.table->vt;
+    w.table->vt = other_vt;
+    memcpy(other_vt, g_vt, sizeof other_vt);
+    rb_qsb_hook_dyebase(w.delegate, w.table);
+    check(n_shop == 1 && n_create == 0, "non-pager view ignored");
+    w.table->vt = saved;
+    AT(w.table, k_layout.pv_dir, int32_t) = 1;
+    rb_qsb_hook_dyebase(w.delegate, w.table);
+    check(n_create == 0, "vertical pager ignored");
+}
+
+static void test_new_pagers(void) {
+    world w;
+    fake *bar;
+
+    /* Garden Edit: the Room Edit layout. */
+    w = make_world(RB_QSB_GARDENEDIT);
+    reset_counts();
+    rb_qsb_hook_gardenedit(w.delegate, w.table);
+    bar = last_bar;
+    check(n_shop == 1 && bar && bar->pos[1] == 80.0f && n_builtin == 1, "garden edit track inside list bottom");
+
+    /* Avatar creation: pager on its own delegate slot, track inside, thin bar hidden. */
+    w = make_world(RB_QSB_CREATE);
+    w.table->pages = 6;
+    reset_counts();
+    n_pbuiltin = 0;
+    rb_qsb_hook_create(w.delegate, w.table);
+    bar = last_bar;
+    check(n_shop == 1 && bar && bar->pos[1] == 80.0f && last_count == 6 && bar->visible, "create track inside picker");
+    check(n_pbuiltin == 1 && last_pbuiltin == 0 && n_builtin == 0, "create thin bar hidden");
+
+    /* Circle Skin Shop: slot shared by every pager; acts only under the shop layer. */
+    w = make_world(RB_QSB_CIRCLESKIN);
+    w.table->pages = 4;
+    reset_counts();
+    rb_qsb_hook_circleskin(w.delegate, w.table);
+    check(n_shop == 1 && n_create == 0, "circle: pager under another layer ignored");
+    w.parent->vt = g_circle_vt;
+    rb_qsb_hook_circleskin(w.delegate, w.table);
+    bar = last_bar;
+    check(n_shop == 2 && n_create == 1 && bar && bar->pos[1] == 80.0f && last_count == 4, "circle shop grid gets bar");
+    w.table->parent = NULL;
+    rb_qsb_hook_circleskin(w.delegate, w.table);
+    check(n_shop == 3 && n_create == 1, "circle: orphan pager ignored");
+}
+
 static void test_not_ready(void) {
     /* Before configure, hooks never touch game objects. */
     check(!rb_qsb_hook_touch_began(NULL, NULL, NULL), "touch not ready");
@@ -367,15 +541,24 @@ int main(void) {
     stock.table_set_page = s_tpage;
     stock.table_show_builtin_bar = s_builtin;
     stock.min_offset = s_min;
-    stock.shop_scroll[0] = s_shop;
-    stock.shop_scroll[1] = s_shop;
-    stock.shop_scroll[2] = s_shop;
+    for (int i = 0; i < RB_QSB_SHOP_N; i++) {
+        stock.shop_scroll[i] = s_shop;
+    }
+    stock.pager_set_page = s_ppage;
+    stock.pager_page_count = s_pcount;
+    stock.pager_vtable = g_vt;
+    stock.pager_show_builtin_bar = s_pbuiltin;
+    memcpy(g_circle_vt, g_vt, sizeof g_circle_vt);
+    stock.shop_parent_vt[RB_QSB_CIRCLESKIN] = g_circle_vt;
     stock.touch_began = s_touch;
     rb_qsb_configure(&k_layout, &stock);
     test_attach_and_sync();
     test_ignored_tables();
     test_bar_drives_table();
     test_touch_gate();
+    test_new_shops();
+    test_pager();
+    test_new_pagers();
     if (g_fails) {
         fprintf(stderr, "qol_scrollbar_test: %d failure(s)\n", g_fails);
         return 1;

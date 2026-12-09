@@ -12,7 +12,7 @@ import (
 
 // Known holds every QoL patch id, in resource order. See docs/qol.md.
 var Known = []string{
-	"shop-scrollbar",       // Closet page bar on the Interior, Fashion and Face shop grids
+	"shop-scrollbar",       // Closet page bar on the Interior, Fashion, Face, Minipet, Remodeling, Model House and Dye base-item shop grids, the Room Edit and Garden Edit lists, the avatar-creation picker and the Circle Skin Shop
 	"item-download",        // Settings → Manage Storage: download all item resources from the server
 	"animal-outfit-layers", // human clothes drawn over the animal body instead of under it
 	"profile-head-photo",   // diary Edit Profile: tap the head to pick the profile picture from the album

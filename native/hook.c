@@ -796,6 +796,7 @@ static int install_slots(const struct rb_game_image *g) {
     long ps;
     int i;
     if (valid_pagesize(&ps) != 0) {
+        __android_log_print(ANDROID_LOG_ERROR, "raspberry", "got pagesize");
         rb_stage("got");
         return -1;
     }
@@ -810,6 +811,7 @@ static int install_slots(const struct rb_game_image *g) {
         }
     }
     if (!g_libc) {
+        __android_log_print(ANDROID_LOG_ERROR, "raspberry", "got libc");
         rb_stage("got");
         return -1;
     }
@@ -818,11 +820,13 @@ static int install_slots(const struct rb_game_image *g) {
         void *cur;
         expect[i] = dlsym(g_libc, k_sym[i]);
         if (!expect[i] || k_va[i] > UINTPTR_MAX - g->base) {
+            __android_log_print(ANDROID_LOG_ERROR, "raspberry", "got dlsym slot=%d", i);
             rb_stage("got");
             return -1;
         }
         addr = g->base + k_va[i];
         if ((addr % sizeof(void *)) != 0 || !in_load(g, addr)) {
+            __android_log_print(ANDROID_LOG_ERROR, "raspberry", "got load slot=%d", i);
             rb_stage("got");
             return -1;
         }
@@ -852,17 +856,20 @@ static int install_slots(const struct rb_game_image *g) {
     }
     page = slot[0] & ~((uintptr_t)ps - 1);
     if ((uintptr_t)ps > UINTPTR_MAX - page) {
+        __android_log_print(ANDROID_LOG_ERROR, "raspberry", "got page-overflow");
         rb_stage("got");
         return -1;
     }
     page_end = page + (uintptr_t)ps;
     for (i = 0; i < SLOT_N; i++) {
         if (!rb_span_inside(page, page_end, slot[i], sizeof(void *))) {
+            __android_log_print(ANDROID_LOG_ERROR, "raspberry", "got span slot=%d", i);
             rb_stage("got");
             return -1;
         }
     }
     if (prot_at(slot[0], &old) != 0 || (old & PROT_READ) == 0 || (old & PROT_EXEC) != 0) {
+        __android_log_print(ANDROID_LOG_ERROR, "raspberry", "got prot=%d", old);
         rb_stage("got");
         return -1;
     }
@@ -904,6 +911,30 @@ int rb_qol_shop_scrollbar_install(const struct rb_game_image *g);
 int rb_qol_item_download_install(const struct rb_game_image *g);
 int rb_qol_dressz_install(const struct rb_game_image *g);
 int rb_qol_headphoto_install(const struct rb_game_image *g);
+int rb_map_recovery_install(const struct rb_game_image *g, const char *files_dir);
+int rb_curl_tuning_install(const struct rb_game_image *g, const char *cdn_host);
+
+/* Non-fatal Square .mworldpack recovery on immediate map-load failure. */
+int rb_install_map_recovery(const char *files_dir) {
+    struct rb_game_image image;
+    memset(&image, 0, sizeof image);
+    dl_iterate_phdr(phdr_cb, &image);
+    if (image.count != 1) {
+        return -1;
+    }
+    return rb_map_recovery_install(&image, files_dir);
+}
+
+/* Non-fatal libcurl static-CDN URL rewrite and Expect: 100-continue suppression. */
+int rb_install_curl_tuning(const char *cdn_host) {
+    struct rb_game_image image;
+    memset(&image, 0, sizeof image);
+    dl_iterate_phdr(phdr_cb, &image);
+    if (image.count != 1) {
+        return -1;
+    }
+    return rb_curl_tuning_install(&image, cdn_host);
+}
 
 int rb_qol_install_headphoto(void) {
     struct rb_game_image image;

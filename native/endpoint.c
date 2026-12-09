@@ -291,6 +291,24 @@ int rb_validate(const char *host, const int ports[RB_PORT_N], rb_config *out) {
     return 1;
 }
 
+int rb_validate_cdn(const char *cdn, char out[RB_HOST_MAX + 1]) {
+    char buf[RB_HOST_MAX + 1];
+    size_t n = 0;
+    if (!out) {
+        return 0;
+    }
+    out[0] = '\0';
+    if (!cdn || !bounded_copy(cdn, RB_HOST_MAX, buf, &n) || n == 0) {
+        return 0;
+    }
+    lower_copy(buf, n);
+    if (all_numeric(buf, n) || !dns_name(buf, n) || rb_redirect(buf)) {
+        return 0;
+    }
+    memcpy(out, buf, n + 1);
+    return 1;
+}
+
 int rb_redirect(const char *name) {
     char buf[RB_HOST_MAX + 2];
     size_t n = 0;

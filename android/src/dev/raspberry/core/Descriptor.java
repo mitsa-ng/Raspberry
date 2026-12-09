@@ -11,13 +11,15 @@ public final class Descriptor {
     public static final int MAX_CHARS = 64 * 1024;
 
     private final String host;
+    private final String cdn;
     private final int p80;
     private final int p443;
     private final int p10000;
     private final int p10123;
 
-    private Descriptor(String host, int p80, int p443, int p10000, int p10123) {
+    private Descriptor(String host, String cdn, int p80, int p443, int p10000, int p10123) {
         this.host = host;
+        this.cdn = cdn;
         this.p80 = p80;
         this.p443 = p443;
         this.p10000 = p10000;
@@ -26,6 +28,11 @@ public final class Descriptor {
 
     public String host() {
         return host;
+    }
+
+    /** Optional canonical static-CDN DNS host, or empty string when unset. */
+    public String cdn() {
+        return cdn;
     }
 
     public int port(int original) {
@@ -115,7 +122,18 @@ public final class Descriptor {
                 }
             }
         }
-        return new Descriptor(canon, p80, p443, p10000, p10123);
+        String cdn = "";
+        if (map.containsKey("cdn")) {
+            Object rawCdn = map.get("cdn");
+            if (!(rawCdn instanceof String)) {
+                throw desc("cdn invalid");
+            }
+            cdn = canonicalCdnHost((String) rawCdn);
+            if (cdn == null) {
+                throw desc("cdn invalid");
+            }
+        }
+        return new Descriptor(canon, cdn, p80, p443, p10000, p10123);
     }
 
     private static int originalKey(String k) {
@@ -143,6 +161,52 @@ public final class Descriptor {
             return 0;
         }
         return (int) n;
+    }
+
+    static String canonicalCdnHost(String s) {
+        if (s == null || s.length() == 0 || s.length() > 253) {
+            return null;
+        }
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c > 127 || c < 0x21) {
+                return null;
+            }
+        }
+        if (containsAny(s, ":/\\@?#")) {
+            return null;
+        }
+        if (numericAddress(s) || !validDns(s)) {
+            return null;
+        }
+        String lower = s.toLowerCase(Locale.ROOT);
+        if (isRedirectedLineHost(lower)) {
+            return null;
+        }
+        return lower;
+    }
+
+    private static boolean isRedirectedLineHost(String lower) {
+        if (lower.equals("ads.play.naver.jp")
+                || lower.equals("lan3rd.line.me")
+                || lower.equals("terms.line.me")
+                || lower.equals("notice2.line.me")
+                || lower.equals("help2.line.me")) {
+            return true;
+        }
+        String[] suffixes = {
+            "play.naver.jp",
+            "play.naver.net",
+            "line-scdn.net",
+            "line-apps.com",
+            "line.naver.jp",
+        };
+        for (String suffix : suffixes) {
+            if (lower.equals(suffix) || lower.endsWith("." + suffix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static String canonicalHost(String s) {
